@@ -43,7 +43,7 @@ ls dist/_redirects   # harus ada
 ### Metode A — Cloudflare Dashboard + Git (direkomendasikan untuk jangka panjang)
 
 1. Buka **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
-2. Pilih repository GitHub SIPROKS dan branch `main`.
+2. Pilih repository GitHub SIPROKS dan branch `master`.
 3. Pengaturan build:
    - *Framework preset*: **Vite**
    - *Build command*: `npm run build`
@@ -57,7 +57,7 @@ ls dist/_redirects   # harus ada
    | `VITE_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` |
 
    > Variabel `VITE_` tertanam dalam bundle saat build. Jangan pernah memasukkan `sb_secret_...` di sini.
-5. Klik **Save and Deploy**. Setiap push ke `main` akan membuat deployment baru.
+5. Klik **Save and Deploy**. Setiap push ke `master` akan membuat deployment baru.
 6. File `.github/workflows/deploy-cloudflare.yml` tidak dipakai pada metode ini — boleh dihapus agar tidak dobel deploy.
 
 ### Metode B — GitHub Actions + Wrangler
@@ -76,7 +76,7 @@ ls dist/_redirects   # harus ada
    | `VITE_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` |
 
 4. Pastikan nama project di `wrangler.toml` dan di perintah `pages deploy ... --project-name=siproks` sama.
-5. Push ke `main` atau jalankan workflow manual dari tab **Actions**.
+5. Push ke `master` atau jalankan workflow manual dari tab **Actions**.
 
 > Alternatif lokal tanpa GitHub Actions: `npx wrangler pages deploy dist --project-name=siproks` setelah `npm run build`, dengan `CLOUDFLARE_API_TOKEN` dan `CLOUDFLARE_ACCOUNT_ID` tersedia di environment shell.
 
@@ -131,7 +131,7 @@ dan uji dari browser: pengguna tanpa login tidak melihat data; login dengan akun
 
 ## 6. Pembaruan & rollback
 
-- **Update**: push ke `main` (metode A) atau jalankan Actions (metode B). Pages menyimpan riwayat deployment.
+- **Update**: push ke `master` (metode A) atau jalankan Actions (metode B). Pages menyimpan riwayat deployment.
 - **Rollback instan**: **Pages → Deployments → pilih deployment terakhir yang sehat → ⋯ → Rollback to this deployment** (atau *Promote to production* untuk deployment preview).
 - `wrangler pages deployment list --project-name=siproks` menampilkan daftar deployment; `wrangler pages deployment rollback` tersedia pada versi Wrangler terbaru.
 - Database **tidak** ikut berubah saat rollback frontend. Perubahan skema hanya lewat migrasi eksplisit di Supabase.
