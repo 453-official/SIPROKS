@@ -1,0 +1,7 @@
+# SPA fallback: semua rute klien dialihkan ke index.html.
+# Dipakai Cloudflare Pages (dan Netlify). File ini disalin Vite ke dist/.
+/*    /index.html   200
+
+# Setelah semua migrasi produksi dijalankan, hapus tanda # pada baris berikut
+# agar halaman salin SQL tidak bisa diakses publik:
+# /migrate.html    /404    404

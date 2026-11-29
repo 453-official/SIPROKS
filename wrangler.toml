@@ -1,0 +1,5 @@
+# Konfigurasi Cloudflare Pages untuk SIPROKS.
+# Project name harus unik di akun Cloudflare Anda; ubah bila sudah dipakai.
+name = "siproks"
+compatibility_date = "2026-11-29"
+pages_build_output_dir = "dist"
