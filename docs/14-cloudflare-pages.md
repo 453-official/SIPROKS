@@ -1,6 +1,9 @@
 # SIPROKS di Cloudflare Pages + Subdomain
 
-Panduan praktis men-deploy SIPROKS ke **Cloudflare Pages** dengan alamat Custom Domain berupa subdomain, misalnya `https://siproks.example.sch.id`.
+Panduan praktis men-deploy SIPROKS ke **Cloudflare Pages** dengan subdomain. Ada dua tahap:
+
+1. **Subdomain gratis** `https://siproks.pages.dev` — langsung aktif setelah project dibuat (cocok untuk mulai sinkron hari ini).
+2. **Custom domain** — misalnya `https://siproks.example.sch.id`, bisa ditambahkan kapan saja setelah domain berada di akun Cloudflare Anda.
 
 > Ganti semua contoh `siproks.example.sch.id` dengan subdomain Anda yang sebenarnya. Dokumen ini tidak menyimpan token, kunci, atau connection string.
 
@@ -27,7 +30,17 @@ ls dist/_redirects   # harus ada
 
 ## 2. Pilih metode deploy
 
-### Metode A — Cloudflare Dashboard + Git (paling sederhana, direkomendasikan)
+### Metode C — Direct Upload (paling cepat, tanpa GitHub/token)
+
+1. Jalankan `npm run build`, lalu zip **isi** folder `dist/` (bukan folder `dist/`-nya). Hasil sudah disiapkan di `/tmp/opencode/siproks-dist.zip` (426 KB).
+2. Cloudflare Dashboard → **Workers & Pages → Create → Pages → Upload assets**.
+3. Beri nama project `siproks`, unggah zip tersebut, klik **Deploy**.
+4. Tambahkan dua environment variable di **Settings → Environment variables** (Production): `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY`, lalu **Retry deployment** agar nilai tertanam di bundle.
+5. Alamat aktif: `https://siproks.pages.dev`. Lanjut ke bagian Supabase dan (opsional) custom domain di bawah.
+
+> Metode ini cocok untuk uji produksi cepat. Untuk pembaruan otomatis tiap push, pakai metode A atau B.
+
+### Metode A — Cloudflare Dashboard + Git (direkomendasikan untuk jangka panjang)
 
 1. Buka **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
 2. Pilih repository GitHub SIPROKS dan branch `main`.
@@ -91,8 +104,8 @@ Di **Supabase Dashboard → Authentication → URL Configuration**:
 
 | Pengaturan | Nilai |
 |---|---|
-| Site URL | `https://siproks.example.sch.id` |
-| Redirect URLs | `https://siproks.example.sch.id/**` |
+| Site URL | `https://siproks.pages.dev` (atau `https://siproks.example.sch.id` jika custom domain sudah aktif) |
+| Redirect URLs | `https://siproks.pages.dev/**` dan/atau `https://siproks.example.sch.id/**` |
 
 Tambahkan juga `http://localhost:5173/**` jika tetap ingin login dari dev server. **Jangan** menambahkan `https://*.pages.dev/**` kecuali Anda sengaja mengizinkan preview deployment menerima link konfirmasi email — alihkan link konfirmasi ke domain produksi saja.
 
@@ -125,10 +138,10 @@ dan uji dari browser: pengguna tanpa login tidak melihat data; login dengan akun
 
 ## 7. Ringkasan bahasa Inggris
 
-- Static SPA on **Cloudflare Pages**, output `dist/`, build `npm run build`, framework preset Vite.
+- Static SPA on **Cloudflare Pages**, output `dist/`, build `npm run build`, framework preset Vite. Deploy by direct upload of the zipped `dist/` contents for an instant `https://siproks.pages.dev` subdomain, or connect Git for automatic deploys.
 - `public/_redirects` provides the SPA rewrite (`/* /index.html 200`), so deep links survive refresh.
 - Set only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Pages environment variables (Production + Preview). Never add `sb_secret_...`.
 - Add a custom subdomain under **Custom domains**; Cloudflare creates the CNAME automatically when the zone is in the same account, otherwise add `CNAME siproks → <project>.pages.dev` proxied.
-- Set Supabase **Site URL** and **Redirect URL** to `https://<subdomain>/**`.
+- Set Supabase **Site URL** and **Redirect URL** to `https://siproks.pages.dev/**` (or the custom subdomain once active).
 - Keep the three Storage buckets private, verify login/roles, then remove or WAF-block `/migrate.html` before going live.
 - Roll back from **Deployments** history; frontend rollback never touches the database.

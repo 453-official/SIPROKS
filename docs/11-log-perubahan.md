@@ -127,4 +127,6 @@ Catatan perubahan signifikan. Semua perubahan masih berada di direktori kerja `/
 
 - Menambahkan `public/_redirects` untuk SPA fallback (`/* /index.html 200`), termasuk baris komentar untuk memblokir `/migrate.html` setelah migrasi produksi selesai.
 - Menambahkan `wrangler.toml` (project `siproks`, output `dist`) dan `.github/workflows/deploy-cloudflare.yml` (deploy otomatis via Wrangler; hanya memakai secret `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`).
-- Menulis `docs/14-cloudflare-pages.md`: dua metode deploy (Dashboard Git atau GitHub Actions), env vars Pages, pemasangan custom subdomain/CNAME proxied, redirect URL Supabase, checklist pasca-deploy, dan rollback. Tidak ada token atau kunci yang disimpan di repository.
+- Menulis `docs/14-cloudflare-pages.md`: metode Direct Upload (zip `dist/`), Dashboard Git, dan GitHub Actions; env vars Pages, subdomain gratis `siproks.pages.dev` + custom domain/CNAME proxied, redirect URL Supabase, checklist pasca-deploy, dan rollback. Tidak ada token atau kunci yang disimpan di repository.
+- Inisialisasi repository git lokal dengan satu commit awal (`3937091`, 67 berkas). `.env.local`, `dist/`, dan `tsconfig.tsbuildinfo` tidak ikut ter-commit; tidak ada kunci `sb_secret_` nyata yang masuk ke git.
+- Menyiapkan `/tmp/opencode/siproks-dist.zip` (426 KB, isi `dist/` di root) untuk Direct Upload ke Cloudflare Pages. Panduan diperbarui agar Supabase memakai `https://siproks.pages.dev` sampai custom domain aktif.
