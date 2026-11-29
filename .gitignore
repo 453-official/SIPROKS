@@ -1,5 +1,7 @@
 node_modules
 dist
+siproks-cloudflare.zip
+siproks-cloudflare.zip.sha256
 tsconfig.tsbuildinfo
 .env
 .env.local
