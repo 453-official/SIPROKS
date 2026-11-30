@@ -14,6 +14,8 @@ Panduan praktis men-deploy SIPROKS ke **Cloudflare Pages** dengan subdomain. Ada
 | `public/_redirects` | SPA fallback — semua rute (`/kegiatan/:id`, `/laporan`, …) dialihkan ke `index.html`. Vite menyalinnya ke `dist/_redirects`. |
 | `wrangler.toml` | Nama project Pages (`siproks`), direktori output `dist`, tanggal kompatibilitas. |
 | `.github/workflows/deploy-cloudflare.yml` | Deploy otomatis dari GitHub via Wrangler (opsional — pilih salah satu dengan metode A di bawah). |
+| `siproks-cloudflare.zip` | Bundle `dist/` siap unggah (root berisi `index.html`, `_redirects`, `migrate.html`, `assets/`). |
+| `siproks-cloudflare.zip.sha256` | Checksum untuk memverifikasi file setelah diunduh. |
 
 Verifikasi setelah build:
 
@@ -24,21 +26,23 @@ ls dist/_redirects   # harus ada
 
 ## 1. Prasyarat
 
-- Akun Cloudflare dan **domain sudah berada di Cloudflare** (nameserver Cloudflare aktif).
+- Akun Cloudflare (domain **tidak wajib** untuk subdomain gratis `.pages.dev`; domain diperlukan hanya jika ingin custom domain).
 - Project Supabase produksi dengan migrasi `0001`–`0005` sudah dijalankan (lihat `docs/13-deployment.md`).
-- Repository GitHub berisi kode SIPROKS (wajib hanya untuk metode A atau B).
+- Repository GitHub berisi kode SIPROKS (wajib hanya untuk metode A atau B). Untuk metode C cukup file zip.
 
 ## 2. Pilih metode deploy
 
 ### Metode C — Direct Upload (paling cepat, tanpa GitHub/token)
 
-1. Jalankan `npm run build`, lalu zip **isi** folder `dist/` (bukan folder `dist/`-nya). Hasil sudah disiapkan di `/tmp/opencode/siproks-dist.zip` (426 KB).
-2. Cloudflare Dashboard → **Workers & Pages → Create → Pages → Upload assets**.
-3. Beri nama project `siproks`, unggah zip tersebut, klik **Deploy**.
-4. Tambahkan dua environment variable di **Settings → Environment variables** (Production): `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY`, lalu **Retry deployment** agar nilai tertanam di bundle.
+1. Unduh `/root/workspace/siproks-cloudflare.zip` (426 KB) atau salinan di `/tmp/opencode/siproks-cloudflare.zip` ke komputer Anda.
+2. Verifikasi checksum: `sha256sum -c siproks-cloudflare.zip.sha256` → harus `OK`.
+3. Cloudflare Dashboard → **Workers & Pages → Create → Pages → Upload assets**.
+4. Beri nama project `siproks`, unggah **zip tersebut apa adanya** (isi root sudah benar: `index.html`, `_redirects`, `migrate.html`, `assets/`), lalu klik **Deploy**.
 5. Alamat aktif: `https://siproks.pages.dev`. Lanjut ke bagian Supabase dan (opsional) custom domain di bawah.
 
-> Metode ini cocok untuk uji produksi cepat. Untuk pembaruan otomatis tiap push, pakai metode A atau B.
+> Zip ini **sudah dibangun** dengan `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY` tertanam di bundle. **Jangan** menambahkan environment variable atau *Retry deployment* untuk metode ini — itu hanya diperlukan jika Cloudflare yang menjalankan build (metode A/B). Tidak ada `sb_secret_...` di dalam zip.
+>
+> Jika Anda ingin membangun ulang sendiri: jalankan `npm run build`, lalu zip **isi** folder `dist/` (bukan folder `dist/`-nya). Pastikan tidak ada file zip lama di dalam `dist/` sebelum meng-zip.
 
 ### Metode A — Cloudflare Dashboard + Git (direkomendasikan untuk jangka panjang)
 
@@ -121,8 +125,8 @@ dan uji dari browser: pengguna tanpa login tidak melihat data; login dengan akun
 
 ## 5. Checklist setelah deploy
 
-- [ ] `https://siproks.example.sch.id/login` terbuka dan `https://siproks.example.sch.id/kalender` tidak 404 saat di-refresh (bukti `_redirects` bekerja).
-- [ ] Dua variabel `VITE_` terisi di **Pages → Settings → Environment variables** untuk Production. Tidak ada `sb_secret_...`.
+- [ ] `https://siproks.pages.dev/login` terbuka dan `https://siproks.pages.dev/kalender` tidak 404 saat di-refresh (bukti `_redirects` bekerja). Ulangi dengan custom domain jika sudah dipasang.
+- [ ] Untuk metode A/B, dua variabel `VITE_` terisi di **Pages → Settings → Environment variables** untuk Production. Untuk metode C (zip), variabel sudah tertanam di bundle — **tidak perlu** ditambahkan. Tidak ada `sb_secret_...` di mana pun.
 - [ ] Site URL dan Redirect URLs Supabase sudah memakai domain produksi.
 - [ ] Login, daftar akun, dan pemberian peran administrator berhasil.
 - [ ] Satu alur lengkap: program → kegiatan → kalender (bentrok) → panitia → dokumen (cetak/DOCX/XLSX) → evaluasi → laporan.
@@ -140,7 +144,7 @@ dan uji dari browser: pengguna tanpa login tidak melihat data; login dengan akun
 
 - Static SPA on **Cloudflare Pages**, output `dist/`, build `npm run build`, framework preset Vite. Deploy by direct upload of the zipped `dist/` contents for an instant `https://siproks.pages.dev` subdomain, or connect Git for automatic deploys.
 - `public/_redirects` provides the SPA rewrite (`/* /index.html 200`), so deep links survive refresh.
-- Set only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Pages environment variables (Production + Preview). Never add `sb_secret_...`.
+- The ready zip already has `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` baked into the bundle; upload it as-is with no env vars or retry. Only Git-based builds (methods A/B) need those two variables in Pages settings. Never add `sb_secret_...`.
 - Add a custom subdomain under **Custom domains**; Cloudflare creates the CNAME automatically when the zone is in the same account, otherwise add `CNAME siproks → <project>.pages.dev` proxied.
 - Set Supabase **Site URL** and **Redirect URL** to `https://siproks.pages.dev/**` (or the custom subdomain once active).
 - Keep the three Storage buckets private, verify login/roles, then remove or WAF-block `/migrate.html` before going live.
