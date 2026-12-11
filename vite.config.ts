@@ -8,7 +8,17 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(__dirname, './src') },
   },
-  server: { port: 5173 },
+  server: {
+    port: 5173,
+    watch: {
+      ignored: [
+        '**/smpempatlima3kedungpring/**',
+        '**/epresensi-next/**',
+        '**/procamera/**',
+        '**/artifacts/**',
+      ],
+    },
+  },
   build: {
     rollupOptions: {
       output: {
