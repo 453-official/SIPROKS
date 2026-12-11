@@ -1,0 +1,2086 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SIPROKS — Instalasi Baru</title>
+<style>
+  :root { color-scheme: light; font-family: ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+  body { margin: 0; background: #f5f7fa; color: #1e293b; }
+  main { max-width: 940px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 8px; }
+  p { font-size: .9rem; line-height: 1.6; color: #475569; }
+  a { color: #123b6b; font-weight: 600; }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 8px; }
+  button { background: #123b6b; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #fff; resize: vertical; height: 60vh; }
+  #status { font-size: .85rem; color: #0f766e; }
+  .note { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 10px; padding: 12px 14px; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Instalasi Baru SIPROKS</h1>
+  <p><strong>Bukan migrasi data.</strong> Halaman ini hanya menyiapkan skema database pada project Supabase <em>baru</em>: tabel, RLS, fungsi, dan bucket Storage. Data, pengguna, serta berkas dari project lama tidak dibawa.</p>
+  <p>Buka <a href="https://supabase.com/dashboard/projects" target="_blank" rel="noreferrer">Supabase Dashboard → New project</a>, buat project baru, lalu buka <strong>SQL Editor</strong>. Salin seluruh SQL di bawah dan jalankan sekali.</p>
+  <div class="note">Jalankan sebagai owner project (SQL Editor). Jangan pernah menempelkan <code>sb_secret_...</code> ke halaman web atau kode frontend.</div>
+  <div class="bar"><button id="copy">Salin SQL instalasi baru</button><span id="status"></span></div>
+  <textarea id="sql" readonly spellcheck="false">-- ============================================================================
+-- SIPROKS — INSTALASI BARU (skema lengkap, tanpa data lama)
+-- SMP EMPAT LIMA 3 KEDUNGPRING
+-- ============================================================================
+-- Jalankan seluruh file ini di Supabase SQL Editor pada project BARU.
+-- Ini hanya membuat skema/RLS/fungsi. Tidak ada data, pengguna, atau berkas
+-- dari project lama yang dipindahkan.
+-- ============================================================================
+
+-- ---------------------------------------------------------------------------
+-- Sumber: supabase/migrations/0001_initial.sql
+-- ---------------------------------------------------------------------------
+-- ============================================================================
+-- SIPROKS — migrasi awal
+-- Sistem Informasi Program Kerja, Kegiatan, dan Administrasi Sekolah
+-- SMP EMPAT LIMA 3 KEDUNGPRING
+-- ============================================================================
+-- Jalankan file ini di Supabase SQL Editor (service role diperlukan).
+-- Seluruh pernyataan bersifat idempoten bila memungkinkan.
+-- ============================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------------
+-- 1. MASTER &amp; PROFIL
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.school_profiles (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  name_en text,
+  npsn text,
+  yayasan text,
+  address text,
+  city text,
+  province text,
+  headmaster text,
+  level text default &#x27;SMP&#x27;,
+  curriculum text default &#x27;Kurikulum Merdeka&#x27;,
+  effective_days int default 6,
+  phone text,
+  email text,
+  logo_url text,
+  stamp_url text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.school_visions (
+  id uuid primary key default gen_random_uuid(),
+  school_profile_id uuid not null references public.school_profiles(id) on delete restrict,
+  statement text not null,
+  effective_year int,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.school_missions (
+  id uuid primary key default gen_random_uuid(),
+  school_profile_id uuid not null references public.school_profiles(id) on delete restrict,
+  statement text not null,
+  sequence int not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.school_goals (
+  id uuid primary key default gen_random_uuid(),
+  school_profile_id uuid not null references public.school_profiles(id) on delete restrict,
+  statement text not null,
+  sequence int not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.staff (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  nip text,
+  gender text,
+  position text,
+  category text default &#x27;tendik&#x27;, -- guru | tendik | yayasan | komite | eksternal
+  phone text,
+  email text,
+  is_active boolean not null default true,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.teachers (
+  id uuid primary key default gen_random_uuid(),
+  staff_id uuid unique references public.staff(id) on delete restrict,
+  nip text,
+  subject text,
+  is_homeroom boolean default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.organizational_structures (
+  id uuid primary key default gen_random_uuid(),
+  school_profile_id uuid not null references public.school_profiles(id) on delete restrict,
+  staff_id uuid references public.staff(id) on delete restrict,
+  position_code text not null,
+  position_name text not null,
+  person_name text,
+  valid_from date not null default current_date,
+  valid_to date,
+  is_active boolean not null default true,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint org_period_check check (valid_to is null or valid_to &gt;= valid_from)
+);
+
+-- ---------------------------------------------------------------------------
+-- 2. AUTH &amp; RBAC
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.roles (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  name_id text not null,
+  name_en text not null,
+  description text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.permissions (
+  id uuid primary key default gen_random_uuid(),
+  key text not null unique,
+  description text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.role_permissions (
+  role_id uuid not null references public.roles(id) on delete cascade,
+  permission_id uuid not null references public.permissions(id) on delete cascade,
+  primary key (role_id, permission_id)
+);
+
+create table if not exists public.users (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text,
+  email text,
+  staff_id uuid references public.staff(id) on delete set null,
+  phone text,
+  avatar_url text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.user_roles (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  role_id uuid not null references public.roles(id) on delete restrict,
+  academic_year_id uuid,
+  created_at timestamptz not null default now(),
+  unique (user_id, role_id, academic_year_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- 3. TAHUN PELAJARAN &amp; KLASIFIKASI
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.academic_years (
+  id uuid primary key default gen_random_uuid(),
+  label text not null unique,
+  start_year int not null,
+  end_year int not null,
+  status text not null default &#x27;planned&#x27;
+    check (status in (&#x27;planned&#x27;,&#x27;active&#x27;,&#x27;closed&#x27;,&#x27;archived&#x27;)),
+  start_date date,
+  end_date date,
+  is_current boolean not null default false,
+  notes text,
+  archived_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.semesters (
+  id uuid primary key default gen_random_uuid(),
+  academic_year_id uuid not null references public.academic_years(id) on delete restrict,
+  name text not null check (name in (&#x27;Ganjil&#x27;,&#x27;Genap&#x27;,&#x27;1&#x27;,&#x27;2&#x27;)),
+  label text,
+  start_date date,
+  end_date date,
+  is_active boolean not null default false,
+  unique (academic_year_id, name)
+);
+
+create table if not exists public.program_categories (
+  id uuid primary key default gen_random_uuid(),
+  parent_id uuid references public.program_categories(id) on delete restrict,
+  code text unique,
+  name text not null,
+  name_en text,
+  domain text default &#x27;umum&#x27;, -- akademik|kokurikuler|ekstrakurikuler|kesiswaan|manajemen
+  sequence int default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.program_subcategories (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid not null references public.program_categories(id) on delete restrict,
+  code text,
+  name text not null,
+  name_en text,
+  sequence int default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 4. PROGRAM &amp; KEGIATAN
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.work_programs (
+  id uuid primary key default gen_random_uuid(),
+  code text,
+  name text not null,
+  academic_year_id uuid not null references public.academic_years(id) on delete restrict,
+  semester_id uuid references public.semesters(id) on delete restrict,
+  category_id uuid references public.program_categories(id) on delete restrict,
+  subcategory_id uuid references public.program_subcategories(id) on delete restrict,
+  field_name text,
+  subfield_name text,
+  background text,
+  legal_basis text,
+  policy_basis text,
+  goals text,
+  targets text,
+  success_indicators text,
+  target_audience text,
+  form_of_activity text,
+  responsible_person text,
+  implementers text,
+  schedule text,
+  location text,
+  estimated_budget numeric(14,2) not null default 0,
+  funding_source text,
+  priority text default &#x27;normal&#x27; check (priority in (&#x27;rendah&#x27;,&#x27;normal&#x27;,&#x27;tinggi&#x27;,&#x27;kritis&#x27;)),
+  status text not null default &#x27;Draft&#x27; check (status in (
+    &#x27;Draft&#x27;,&#x27;Diajukan&#x27;,&#x27;Revisi&#x27;,&#x27;Menunggu persetujuan&#x27;,&#x27;Disetujui&#x27;,&#x27;Aktif&#x27;,
+    &#x27;Sedang dilaksanakan&#x27;,&#x27;Selesai&#x27;,&#x27;Ditunda&#x27;,&#x27;Dibatalkan&#x27;,&#x27;Diarsipkan&#x27;)),
+  notes text,
+  attachments jsonb not null default &#x27;[]&#x27;::jsonb,
+  change_history jsonb not null default &#x27;[]&#x27;::jsonb,
+  duplicated_from uuid references public.work_programs(id) on delete set null,
+  created_by uuid references auth.users(id) on delete set null,
+  updated_by uuid references auth.users(id) on delete set null,
+  is_deleted boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.activities (
+  id uuid primary key default gen_random_uuid(),
+  number text,
+  code text,
+  name text not null,
+  program_id uuid references public.work_programs(id) on delete restrict,
+  category_id uuid references public.program_categories(id) on delete restrict,
+  academic_year_id uuid not null references public.academic_years(id) on delete restrict,
+  semester_id uuid references public.semesters(id) on delete restrict,
+  day_date date,
+  scheduled_at timestamptz,
+  time text,
+  place text,
+  organizer text,
+  responsible_person text,
+  chairman text,
+  target_audience text,
+  target_count int,
+  background text,
+  purpose text,
+  legal_basis text,
+  run_of_show jsonb not null default &#x27;[]&#x27;::jsonb,
+  equipment jsonb not null default &#x27;[]&#x27;::jsonb,
+  estimated_budget numeric(14,2) not null default 0,
+  funding_source text,
+  status text not null default &#x27;Rencana&#x27; check (status in (
+    &#x27;Rencana&#x27;,&#x27;Disetujui&#x27;,&#x27;Dipersiapkan&#x27;,&#x27;Berlangsung&#x27;,&#x27;Selesai&#x27;,&#x27;Dilaporkan&#x27;,
+    &#x27;Diarsipkan&#x27;,&#x27;Ditunda&#x27;,&#x27;Dibatalkan&#x27;)),
+  documentation text,
+  evaluation text,
+  notes text,
+  is_recurring boolean not null default false,
+  recurrence_rule text,
+  created_by uuid references auth.users(id) on delete set null,
+  updated_by uuid references auth.users(id) on delete set null,
+  is_deleted boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.activity_schedules (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid not null references public.activities(id) on delete cascade,
+  title text,
+  starts_at timestamptz not null,
+  ends_at timestamptz,
+  location text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 5. KEPANITIAAN
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.committees (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid not null references public.activities(id) on delete restrict,
+  name text not null,
+  sk_number text,
+  established_at date,
+  status text not null default &#x27;Dibentuk&#x27; check (status in (&#x27;Dibentuk&#x27;,&#x27;Aktif&#x27;,&#x27;Selesai&#x27;,&#x27;Dibubarkan&#x27;)),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.committee_positions (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  name_en text,
+  duties text,
+  sequence int default 0,
+  is_template boolean not null default true,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.committee_members (
+  id uuid primary key default gen_random_uuid(),
+  committee_id uuid not null references public.committees(id) on delete restrict,
+  position_id uuid references public.committee_positions(id) on delete restrict,
+  position_name text,
+  staff_id uuid references public.staff(id) on delete restrict,
+  teacher_id uuid references public.teachers(id) on delete restrict,
+  custom_name text,
+  duties text,
+  period_start date default current_date,
+  period_end date,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint committee_member_source check (
+    staff_id is not null or teacher_id is not null or custom_name is not null)
+);
+
+create table if not exists public.task_assignments (
+  id uuid primary key default gen_random_uuid(),
+  committee_member_id uuid not null references public.committee_members(id) on delete cascade,
+  title text not null,
+  description text,
+  due_date date,
+  status text not null default &#x27;Belum mulai&#x27; check (status in (&#x27;Belum mulai&#x27;,&#x27;Berjalan&#x27;,&#x27;Selesai&#x27;,&#x27;Terhambat&#x27;)),
+  progress int not null default 0 check (progress between 0 and 100),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 6. DOKUMEN &amp; PERSETUJUAN
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.document_templates (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  name_en text,
+  type text not null,
+  description text,
+  sections jsonb not null default &#x27;[]&#x27;::jsonb,
+  fields jsonb not null default &#x27;[]&#x27;::jsonb,
+  paper_size text not null default &#x27;A4&#x27;,
+  orientation text not null default &#x27;portrait&#x27; check (orientation in (&#x27;portrait&#x27;,&#x27;landscape&#x27;)),
+  margins jsonb not null default &#x27;{&quot;top&quot;:20,&quot;right&quot;:18,&quot;bottom&quot;:20,&quot;left&quot;:18}&#x27;::jsonb,
+  font_family text not null default &#x27;Times New Roman&#x27;,
+  font_size int not null default 11,
+  line_spacing numeric not null default 1.15,
+  header text,
+  footer text,
+  page_number boolean not null default false,
+  show_letterhead boolean not null default true,
+  signature_settings jsonb not null default &#x27;[]&#x27;::jsonb,
+  version int not null default 1,
+  is_active boolean not null default true,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.document_template_versions (
+  id uuid primary key default gen_random_uuid(),
+  template_id uuid not null references public.document_templates(id) on delete restrict,
+  version int not null,
+  snapshot jsonb not null,
+  note text,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (template_id, version)
+);
+
+create table if not exists public.document_numbering_settings (
+  id uuid primary key default gen_random_uuid(),
+  doc_type text not null unique,
+  format text not null default &#x27;{seq}/SMP.45.3/{code}/{month_roman}/{year}&#x27;,
+  code text not null,
+  prefix text,
+  suffix text,
+  sequence_start int not null default 1,
+  reset_yearly boolean not null default true,
+  reset_by_academic_year boolean not null default false,
+  use_manual boolean not null default false,
+  notes text,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.document_numbering (
+  id uuid primary key default gen_random_uuid(),
+  doc_type text not null,
+  number text not null,
+  sequence int not null,
+  doc_code text,
+  year int not null,
+  academic_year_id uuid references public.academic_years(id) on delete restrict,
+  month_roman text,
+  issued_at date not null default current_date,
+  status text not null default &#x27;issued&#x27; check (status in (&#x27;issued&#x27;,&#x27;cancelled&#x27;,&#x27;draft&#x27;)),
+  entity_type text,
+  entity_id uuid,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (number, year),
+  unique (doc_type, year, sequence)
+);
+
+create table if not exists public.generated_documents (
+  id uuid primary key default gen_random_uuid(),
+  template_id uuid references public.document_templates(id) on delete restrict,
+  template_version int,
+  activity_id uuid references public.activities(id) on delete restrict,
+  program_id uuid references public.work_programs(id) on delete restrict,
+  title text not null,
+  doc_type text not null,
+  document_number text,
+  numbering_id uuid references public.document_numbering(id) on delete restrict,
+  content jsonb not null default &#x27;[]&#x27;::jsonb,
+  data_snapshot jsonb not null default &#x27;{}&#x27;::jsonb,
+  status text not null default &#x27;Draft&#x27; check (status in (&#x27;Draft&#x27;,&#x27;Menunggu tanda tangan&#x27;,&#x27;Disetujui&#x27;,&#x27;Diterbitkan&#x27;,&#x27;Dibatalkan&#x27;,&#x27;Diarsipkan&#x27;)),
+  signed_by text,
+  signed_at timestamptz,
+  revised_from uuid references public.generated_documents(id) on delete set null,
+  file_path text,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.activity_documents (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid not null references public.activities(id) on delete restrict,
+  generated_document_id uuid references public.generated_documents(id) on delete restrict,
+  title text not null,
+  doc_type text,
+  file_path text,
+  file_size bigint,
+  mime_type text,
+  is_required boolean not null default false,
+  notes text,
+  uploaded_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.proposals (
+  id uuid primary key default gen_random_uuid(),
+  program_id uuid references public.work_programs(id) on delete restrict,
+  activity_id uuid references public.activities(id) on delete restrict,
+  title text not null,
+  theme text,
+  background text,
+  legal_basis text,
+  purpose text,
+  target_audience text,
+  schedule text,
+  location text,
+  committee jsonb not null default &#x27;[]&#x27;::jsonb,
+  run_of_show jsonb not null default &#x27;[]&#x27;::jsonb,
+  budget_total numeric(14,2) not null default 0,
+  funding_source text,
+  status text not null default &#x27;Draft&#x27; check (status in (&#x27;Draft&#x27;,&#x27;Diajukan&#x27;,&#x27;Revisi&#x27;,&#x27;Disetujui&#x27;,&#x27;Ditolak&#x27;)),
+  generated_document_id uuid references public.generated_documents(id) on delete set null,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.approvals (
+  id uuid primary key default gen_random_uuid(),
+  entity_type text not null,
+  entity_id uuid not null,
+  approver_id uuid not null references auth.users(id) on delete restrict,
+  decision text not null check (decision in (&#x27;disetujui&#x27;,&#x27;ditolak&#x27;,&#x27;revisi&#x27;)),
+  notes text,
+  decided_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.approval_histories (
+  id uuid primary key default gen_random_uuid(),
+  approval_id uuid references public.approvals(id) on delete restrict,
+  entity_type text not null,
+  entity_id uuid not null,
+  actor_id uuid references auth.users(id) on delete set null,
+  action text not null,
+  before_status text,
+  after_status text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 7. ANGGARAN &amp; TRANSAKSI
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.budgets (
+  id uuid primary key default gen_random_uuid(),
+  program_id uuid references public.work_programs(id) on delete restrict,
+  activity_id uuid references public.activities(id) on delete restrict,
+  title text not null,
+  academic_year_id uuid references public.academic_years(id) on delete restrict,
+  funding_source text,
+  planned_total numeric(14,2) not null default 0,
+  realized_total numeric(14,2) not null default 0,
+  status text not null default &#x27;Rencana&#x27; check (status in (&#x27;Rencana&#x27;,&#x27;Disetujui&#x27;,&#x27;Berjalan&#x27;,&#x27;Selesai&#x27;,&#x27;Dibatalkan&#x27;)),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.budget_items (
+  id uuid primary key default gen_random_uuid(),
+  budget_id uuid not null references public.budgets(id) on delete cascade,
+  description text not null,
+  volume numeric(12,2) not null default 1,
+  unit text default &#x27;unit&#x27;,
+  unit_price numeric(14,2) not null default 0,
+  amount numeric(14,2) not null default 0,
+  realized numeric(14,2) not null default 0,
+  sequence int default 0,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.transactions (
+  id uuid primary key default gen_random_uuid(),
+  budget_id uuid not null references public.budgets(id) on delete restrict,
+  budget_item_id uuid references public.budget_items(id) on delete restrict,
+  transaction_date date not null default current_date,
+  description text not null,
+  amount numeric(14,2) not null,
+  type text not null default &#x27;pengeluaran&#x27; check (type in (&#x27;pemasukan&#x27;,&#x27;pengeluaran&#x27;)),
+  proof_path text,
+  reference text,
+  recorded_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 8. PESERTA, PRESENSI, RAPAT
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.participants (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid not null references public.activities(id) on delete restrict,
+  name text not null,
+  role text,
+  class_name text,
+  institution text,
+  staff_id uuid references public.staff(id) on delete set null,
+  teacher_id uuid references public.teachers(id) on delete set null,
+  phone text,
+  email text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.attendance (
+  id uuid primary key default gen_random_uuid(),
+  participant_id uuid not null references public.participants(id) on delete cascade,
+  schedule_id uuid references public.activity_schedules(id) on delete cascade,
+  status text not null default &#x27;Hadir&#x27; check (status in (&#x27;Hadir&#x27;,&#x27;Sakit&#x27;,&#x27;Izin&#x27;,&#x27;Alpa&#x27;,&#x27;Tidak hadir&#x27;)),
+  checked_at timestamptz,
+  notes text,
+  recorded_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (participant_id, schedule_id)
+);
+
+create table if not exists public.meeting_minutes (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid references public.activities(id) on delete restrict,
+  title text not null,
+  document_type text not null default &#x27;notulen&#x27; check (document_type in (&#x27;notulen&#x27;,&#x27;berita_acara&#x27;)),
+  day_date date not null default current_date,
+  starts_at time,
+  ends_at time,
+  location text,
+  leader text,
+  notetaker text,
+  agenda jsonb not null default &#x27;[]&#x27;::jsonb,
+  discussion text,
+  decisions jsonb not null default &#x27;[]&#x27;::jsonb,
+  follow_up text,
+  follow_up_owner text,
+  follow_up_deadline date,
+  generated_document_id uuid references public.generated_documents(id) on delete set null,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.meeting_attendees (
+  id uuid primary key default gen_random_uuid(),
+  meeting_minute_id uuid not null references public.meeting_minutes(id) on delete cascade,
+  name text not null,
+  role text,
+  institution text,
+  signature text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 9. REGULASI
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.regulations (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  type text not null,
+  number text,
+  year int,
+  title text not null,
+  issuer text,
+  issued_at date,
+  effective_at date,
+  status text not null default &#x27;belum_diverifikasi&#x27; check (status in (
+    &#x27;belum_diverifikasi&#x27;,&#x27;berlaku&#x27;,&#x27;tidak_berlaku&#x27;,&#x27;dicabut&#x27;,&#x27;diganti&#x27;)),
+  summary text,
+  key_points text,
+  source_url text,
+  file_path text,
+  verified_at timestamptz,
+  verified_by uuid references auth.users(id) on delete set null,
+  notes text,
+  replacement_id uuid references public.regulations(id) on delete restrict,
+  revokes_id uuid references public.regulations(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.regulation_references (
+  id uuid primary key default gen_random_uuid(),
+  regulation_id uuid not null references public.regulations(id) on delete cascade,
+  generated_document_id uuid references public.generated_documents(id) on delete cascade,
+  program_id uuid references public.work_programs(id) on delete cascade,
+  activity_id uuid references public.activities(id) on delete cascade,
+  context text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.regulation_updates (
+  id uuid primary key default gen_random_uuid(),
+  regulation_id uuid not null references public.regulations(id) on delete restrict,
+  old_status text,
+  new_status text,
+  note text,
+  source_url text,
+  updated_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- 10. EVALUASI, LAPORAN, PRESTASI, EKSKUL, DOKUMENTASI
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.evaluations (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid references public.activities(id) on delete restrict,
+  program_id uuid references public.work_programs(id) on delete restrict,
+  name text not null,
+  target text,
+  realization text,
+  indicator text,
+  achievement numeric(5,2),
+  constraints text,
+  solution text,
+  participant_feedback text,
+  committee_feedback text,
+  budget_feedback text,
+  recommendation text,
+  evaluated_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.activity_reports (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid not null references public.activities(id) on delete restrict,
+  report_type text not null check (report_type in (&#x27;laporan_kegiatan&#x27;,&#x27;lpj&#x27;,&#x27;tahunan&#x27;,&#x27;semester&#x27;,&#x27;bulanan&#x27;,&#x27;bidang&#x27;)),
+  title text not null,
+  content jsonb not null default &#x27;[]&#x27;::jsonb,
+  budget_realization numeric(14,2) not null default 0,
+  constraints text,
+  recommendations text,
+  status text not null default &#x27;Draft&#x27; check (status in (&#x27;Draft&#x27;,&#x27;Diajukan&#x27;,&#x27;Disetujui&#x27;,&#x27;Diterbitkan&#x27;,&#x27;Diarsipkan&#x27;)),
+  generated_document_id uuid references public.generated_documents(id) on delete set null,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.achievements (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid references public.activities(id) on delete restrict,
+  participant_id uuid references public.participants(id) on delete set null,
+  extracurricular_id uuid,
+  name text not null,
+  category text,
+  level text,
+  rank text,
+  awarded_at date,
+  organizer text,
+  proof_path text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.extracurriculars (
+  id uuid primary key default gen_random_uuid(),
+  academic_year_id uuid not null references public.academic_years(id) on delete restrict,
+  name text not null,
+  category text,
+  coach text,
+  trainer text,
+  schedule text,
+  location text,
+  competence_target text,
+  annual_program text,
+  semester_program text,
+  notes text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.extracurricular_members (
+  id uuid primary key default gen_random_uuid(),
+  extracurricular_id uuid not null references public.extracurriculars(id) on delete restrict,
+  name text not null,
+  class_name text,
+  role text,
+  joined_at date default current_date,
+  is_active boolean not null default true,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.extracurricular_attendance (
+  id uuid primary key default gen_random_uuid(),
+  member_id uuid not null references public.extracurricular_members(id) on delete cascade,
+  meeting_date date not null default current_date,
+  material text,
+  status text not null default &#x27;Hadir&#x27; check (status in (&#x27;Hadir&#x27;,&#x27;Sakit&#x27;,&#x27;Izin&#x27;,&#x27;Alpa&#x27;)),
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.activity_photos (
+  id uuid primary key default gen_random_uuid(),
+  activity_id uuid not null references public.activities(id) on delete restrict,
+  file_path text not null,
+  caption text,
+  taken_at timestamptz,
+  uploaded_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  title text not null,
+  body text,
+  link text,
+  category text,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.audit_logs (
+  id bigint generated always as identity primary key,
+  actor_id uuid references auth.users(id) on delete set null,
+  action text not null,
+  entity_type text not null,
+  entity_id text,
+  before_data jsonb,
+  after_data jsonb,
+  ip_address text,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.archives (
+  id uuid primary key default gen_random_uuid(),
+  academic_year_id uuid not null references public.academic_years(id) on delete restrict,
+  archive_type text not null,
+  title text not null,
+  reference_id uuid,
+  file_path text,
+  metadata jsonb not null default &#x27;{}&#x27;::jsonb,
+  archived_by uuid references auth.users(id) on delete set null,
+  archived_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+-- FK yang bergantung pada tabel yang dibuat setelahnya
+alter table public.user_roles
+  add constraint user_roles_year_fk
+  foreign key (academic_year_id) references public.academic_years(id) on delete restrict;
+
+alter table public.achievements
+  add constraint achievements_ekskul_fk
+  foreign key (extracurricular_id) references public.extracurriculars(id) on delete restrict;
+
+-- ---------------------------------------------------------------------------
+-- 11. INDEKS
+-- ---------------------------------------------------------------------------
+
+create index if not exists idx_programs_year on public.work_programs(academic_year_id, status);
+create index if not exists idx_programs_semester on public.work_programs(semester_id);
+create index if not exists idx_programs_category on public.work_programs(category_id);
+create index if not exists idx_programs_creator on public.work_programs(created_by);
+create index if not exists idx_activities_program on public.activities(program_id);
+create index if not exists idx_activities_year on public.activities(academic_year_id, status);
+create index if not exists idx_activities_date on public.activities(scheduled_at);
+create index if not exists idx_committees_activity on public.committees(activity_id);
+create index if not exists idx_committee_members_committee on public.committee_members(committee_id);
+create index if not exists idx_docs_activity on public.activity_documents(activity_id);
+create index if not exists idx_generated_number on public.generated_documents(document_number);
+create index if not exists idx_numbering_number on public.document_numbering(number);
+create index if not exists idx_audit_actor_time on public.audit_logs(actor_id, created_at desc);
+create index if not exists idx_participants_activity on public.participants(activity_id);
+create index if not exists idx_attendance_participant on public.attendance(participant_id);
+create index if not exists idx_budget_items_budget on public.budget_items(budget_id);
+create index if not exists idx_transactions_budget on public.transactions(budget_id);
+create index if not exists idx_regulations_status on public.regulations(status);
+create index if not exists idx_notifications_user on public.notifications(user_id, is_read);
+
+-- ---------------------------------------------------------------------------
+-- 12. FUNGSI &amp; TRIGGER
+-- ---------------------------------------------------------------------------
+
+create or replace function public.set_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+create or replace function public.has_role(p_role text)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.user_roles ur
+    join public.roles r on r.id = ur.role_id
+    where ur.user_id = auth.uid() and r.name = p_role
+  );
+$$;
+
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.has_role(&#x27;administrator&#x27;);
+$$;
+
+create or replace function public.can_write_program()
+returns boolean language sql stable security definer set search_path = public as $$
+  select public.is_admin()
+    or public.has_role(&#x27;kepala_sekolah&#x27;)
+    or public.has_role(&#x27;wakil_kepala&#x27;)
+    or public.has_role(&#x27;guru&#x27;)
+    or public.has_role(&#x27;pembina_ekskul&#x27;);
+$$;
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.users (id, full_name, email)
+  values (new.id, coalesce(new.raw_user_meta_data-&gt;&gt;&#x27;full_name&#x27;, split_part(new.email,&#x27;@&#x27;,1)), new.email)
+  on conflict (id) do update set email = excluded.email;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.audit_trigger_fn()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_action text;
+  v_before jsonb;
+  v_after jsonb;
+begin
+  v_action := tg_op;
+  if tg_op = &#x27;DELETE&#x27; then
+    v_before := to_jsonb(old);
+    v_after := null;
+  elsif tg_op = &#x27;UPDATE&#x27; then
+    v_before := to_jsonb(old);
+    v_after := to_jsonb(new);
+  else
+    v_before := null;
+    v_after := to_jsonb(new);
+  end if;
+
+  insert into public.audit_logs (actor_id, action, entity_type, entity_id, before_data, after_data)
+  values (
+    auth.uid(),
+    case tg_op when &#x27;INSERT&#x27; then &#x27;CREATE&#x27; when &#x27;UPDATE&#x27; then &#x27;UPDATE&#x27; else &#x27;DELETE&#x27; end
+      || case when tg_op = &#x27;UPDATE&#x27; and (to_jsonb(new) - &#x27;updated_at&#x27;) = (to_jsonb(old) - &#x27;updated_at&#x27;) then &#x27;_NOOP&#x27; else &#x27;&#x27; end,
+    tg_table_name,
+    coalesce((to_jsonb(new)-&gt;&gt;&#x27;id&#x27;), (to_jsonb(old)-&gt;&gt;&#x27;id&#x27;)),
+    v_before,
+    v_after
+  );
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists audit_school_profiles on public.school_profiles;
+create trigger audit_school_profiles after insert or update or delete on public.school_profiles
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_org on public.organizational_structures;
+create trigger audit_org after insert or update or delete on public.organizational_structures
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_years on public.academic_years;
+create trigger audit_years after insert or update or delete on public.academic_years
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_programs on public.work_programs;
+create trigger audit_programs after insert or update or delete on public.work_programs
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_activities on public.activities;
+create trigger audit_activities after insert or update or delete on public.activities
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_committees on public.committees;
+create trigger audit_committees after insert or update or delete on public.committees
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_templates on public.document_templates;
+create trigger audit_templates after insert or update or delete on public.document_templates
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_generated on public.generated_documents;
+create trigger audit_generated after insert or update or delete on public.generated_documents
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_budgets on public.budgets;
+create trigger audit_budgets after insert or update or delete on public.budgets
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_transactions on public.transactions;
+create trigger audit_transactions after insert or update or delete on public.transactions
+  for each row execute function public.audit_trigger_fn();
+drop trigger if exists audit_regulations on public.regulations;
+create trigger audit_regulations after insert or update or delete on public.regulations
+  for each row execute function public.audit_trigger_fn();
+
+create or replace function public.next_document_number(p_type text, p_year int)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  v_setting public.document_numbering_settings%rowtype;
+  v_seq int;
+  v_number text;
+  v_month text;
+  v_roman text[] := array[&#x27;&#x27;,&#x27;I&#x27;,&#x27;II&#x27;,&#x27;III&#x27;,&#x27;IV&#x27;,&#x27;V&#x27;,&#x27;VI&#x27;,&#x27;VII&#x27;,&#x27;VIII&#x27;,&#x27;IX&#x27;,&#x27;X&#x27;,&#x27;XI&#x27;,&#x27;XII&#x27;];
+begin
+  select * into v_setting from public.document_numbering_settings where doc_type = p_type;
+  if not found then
+    raise exception &#x27;Pengaturan penomoran untuk % belum ada&#x27;, p_type;
+  end if;
+
+  select coalesce(max(sequence), v_setting.sequence_start - 1) + 1 into v_seq
+  from public.document_numbering
+  where doc_type = p_type
+    and (not v_setting.reset_yearly or year = p_year);
+
+  v_month := v_roman[extract(month from current_date)::int];
+  v_number := replace(v_setting.format,
+    &#x27;{seq}&#x27;, lpad(v_seq::text, 3, &#x27;0&#x27;));
+  v_number := replace(v_number, &#x27;{code}&#x27;, coalesce(v_setting.code, p_type));
+  v_number := replace(v_number, &#x27;{month_roman}&#x27;, v_month);
+  v_number := replace(v_number, &#x27;{month}&#x27;, lpad(extract(month from current_date)::text, 2, &#x27;0&#x27;));
+  v_number := replace(v_number, &#x27;{year}&#x27;, p_year::text);
+  v_number := replace(v_number, &#x27;{prefix}&#x27;, coalesce(v_setting.prefix, &#x27;&#x27;));
+  v_number := replace(v_number, &#x27;{suffix}&#x27;, coalesce(v_setting.suffix, &#x27;&#x27;));
+
+  insert into public.document_numbering (doc_type, number, sequence, doc_code, year, month_roman)
+  values (p_type, v_number, v_seq, v_setting.code, p_year, v_month);
+
+  return v_number;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 13. ROW LEVEL SECURITY
+-- ---------------------------------------------------------------------------
+
+-- Tabel referensi: semua pengguna terautentikasi boleh membaca; administrator menulis.
+do $$
+declare t text;
+begin
+  for t in select unnest(array[
+    &#x27;school_profiles&#x27;,&#x27;school_visions&#x27;,&#x27;school_missions&#x27;,&#x27;school_goals&#x27;,&#x27;staff&#x27;,&#x27;teachers&#x27;,
+    &#x27;organizational_structures&#x27;,&#x27;roles&#x27;,&#x27;permissions&#x27;,&#x27;role_permissions&#x27;,&#x27;academic_years&#x27;,
+    &#x27;semesters&#x27;,&#x27;program_categories&#x27;,&#x27;program_subcategories&#x27;,&#x27;committee_positions&#x27;,
+    &#x27;document_templates&#x27;,&#x27;document_template_versions&#x27;,&#x27;document_numbering_settings&#x27;,
+    &#x27;regulations&#x27;,&#x27;regulation_updates&#x27;,&#x27;evaluations&#x27;,&#x27;activity_reports&#x27;,&#x27;achievements&#x27;,
+    &#x27;extracurriculars&#x27;,&#x27;extracurricular_members&#x27;,&#x27;extracurricular_attendance&#x27;,
+    &#x27;activity_photos&#x27;,&#x27;notifications&#x27;,&#x27;archives&#x27;,&#x27;activity_documents&#x27;,&#x27;activity_schedules&#x27;,
+    &#x27;meeting_minutes&#x27;,&#x27;meeting_attendees&#x27;,&#x27;participants&#x27;,&#x27;attendance&#x27;,&#x27;task_assignments&#x27;,
+    &#x27;budget_items&#x27;,&#x27;transactions&#x27;,&#x27;proposals&#x27;,&#x27;committees&#x27;,&#x27;committee_members&#x27;,&#x27;budgets&#x27;,
+    &#x27;work_programs&#x27;,&#x27;activities&#x27;,&#x27;document_numbering&#x27;,&#x27;generated_documents&#x27;,&#x27;approvals&#x27;,
+    &#x27;approval_histories&#x27;,&#x27;regulation_references&#x27;,&#x27;audit_logs&#x27;,&#x27;users&#x27;,&#x27;user_roles&#x27;
+  ]) loop
+    execute format(&#x27;alter table public.%I enable row level security&#x27;, t);
+  end loop;
+end $$;
+
+-- Kebijakan umum SELECT untuk authenticated
+do $$
+declare t text;
+begin
+  for t in select unnest(array[
+    &#x27;school_profiles&#x27;,&#x27;school_visions&#x27;,&#x27;school_missions&#x27;,&#x27;school_goals&#x27;,&#x27;staff&#x27;,&#x27;teachers&#x27;,
+    &#x27;organizational_structures&#x27;,&#x27;roles&#x27;,&#x27;permissions&#x27;,&#x27;role_permissions&#x27;,&#x27;academic_years&#x27;,
+    &#x27;semesters&#x27;,&#x27;program_categories&#x27;,&#x27;program_subcategories&#x27;,&#x27;committee_positions&#x27;,
+    &#x27;document_templates&#x27;,&#x27;document_template_versions&#x27;,&#x27;document_numbering_settings&#x27;,
+    &#x27;regulations&#x27;,&#x27;regulation_updates&#x27;,&#x27;evaluations&#x27;,&#x27;activity_reports&#x27;,&#x27;achievements&#x27;,
+    &#x27;extracurriculars&#x27;,&#x27;extracurricular_members&#x27;,&#x27;extracurricular_attendance&#x27;,
+    &#x27;activity_photos&#x27;,&#x27;archives&#x27;,&#x27;activity_documents&#x27;,&#x27;activity_schedules&#x27;,
+    &#x27;meeting_minutes&#x27;,&#x27;meeting_attendees&#x27;,&#x27;participants&#x27;,&#x27;attendance&#x27;,&#x27;task_assignments&#x27;,
+    &#x27;budget_items&#x27;,&#x27;transactions&#x27;,&#x27;proposals&#x27;,&#x27;committees&#x27;,&#x27;committee_members&#x27;,&#x27;budgets&#x27;,
+    &#x27;work_programs&#x27;,&#x27;activities&#x27;,&#x27;document_numbering&#x27;,&#x27;generated_documents&#x27;,
+    &#x27;regulation_references&#x27;
+  ]) loop
+    execute format(&#x27;drop policy if exists read_all_%I on public.%I&#x27;, t, t);
+    execute format(&#x27;create policy read_all_%I on public.%I for select to authenticated using (true)&#x27;, t, t);
+  end loop;
+end $$;
+
+-- Tabel profil pengguna &amp; peran: hanya diri sendiri + administrator
+drop policy if exists users_read on public.users;
+create policy users_read on public.users for select to authenticated
+  using (id = auth.uid() or public.is_admin());
+drop policy if exists users_update on public.users;
+create policy users_update on public.users for update to authenticated
+  using (id = auth.uid() or public.is_admin())
+  with check (id = auth.uid() or public.is_admin());
+drop policy if exists user_roles_read on public.user_roles;
+create policy user_roles_read on public.user_roles for select to authenticated
+  using (user_id = auth.uid() or public.is_admin());
+drop policy if exists user_roles_admin on public.user_roles;
+create policy user_roles_admin on public.user_roles for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- Audit: baca hanya admin &amp; kepsek; tulis hanya lewat trigger (security definer)
+drop policy if exists audit_read on public.audit_logs;
+create policy audit_read on public.audit_logs for select to authenticated
+  using (public.is_admin() or public.has_role(&#x27;kepala_sekolah&#x27;));
+
+-- Approvals
+drop policy if exists approvals_read on public.approvals;
+create policy approvals_read on public.approvals for select to authenticated using (true);
+drop policy if exists approvals_write on public.approvals;
+create policy approvals_write on public.approvals for insert to authenticated
+  with check (public.is_admin() or public.has_role(&#x27;kepala_sekolah&#x27;) or public.has_role(&#x27;wakil_kepala&#x27;));
+drop policy if exists approval_histories_read on public.approval_histories;
+create policy approval_histories_read on public.approval_histories for select to authenticated using (true);
+drop policy if exists approval_histories_insert on public.approval_histories;
+create policy approval_histories_insert on public.approval_histories for insert to authenticated
+  with check (public.is_admin() or public.has_role(&#x27;kepala_sekolah&#x27;) or public.has_role(&#x27;wakil_kepala&#x27;));
+
+-- Penulisan umum: administrator atau peran terkait
+do $$
+declare t text;
+begin
+  for t in select unnest(array[
+    &#x27;school_visions&#x27;,&#x27;school_missions&#x27;,&#x27;school_goals&#x27;,&#x27;staff&#x27;,&#x27;teachers&#x27;,&#x27;organizational_structures&#x27;,
+    &#x27;program_categories&#x27;,&#x27;program_subcategories&#x27;,&#x27;committee_positions&#x27;,&#x27;document_templates&#x27;,
+    &#x27;document_template_versions&#x27;,&#x27;document_numbering_settings&#x27;,&#x27;regulations&#x27;,&#x27;regulation_updates&#x27;,
+    &#x27;archives&#x27;,&#x27;activity_photos&#x27;,&#x27;notifications&#x27;,&#x27;semesters&#x27;,&#x27;academic_years&#x27;,&#x27;users&#x27;
+  ]) loop
+    execute format(&#x27;drop policy if exists admin_write_%I on public.%I&#x27;, t, t);
+    execute format(&#x27;create policy admin_write_%I on public.%I for all to authenticated using (public.is_admin()) with check (public.is_admin())&#x27;, t, t);
+  end loop;
+end $$;
+
+-- Program: admin, kepsek, wakil, guru, pembina
+drop policy if exists program_write on public.work_programs;
+create policy program_write on public.work_programs for all to authenticated
+  using (public.can_write_program() or created_by = auth.uid())
+  with check (public.can_write_program() or created_by = auth.uid());
+
+-- Kegiatan
+drop policy if exists activity_write on public.activities;
+create policy activity_write on public.activities for all to authenticated
+  using (public.can_write_program() or created_by = auth.uid())
+  with check (public.can_write_program() or created_by = auth.uid());
+
+-- Kepanitiaan &amp; tugas: ketua panitia, admin, wakil
+do $$
+declare t text;
+begin
+  for t in select unnest(array[&#x27;committees&#x27;,&#x27;committee_members&#x27;,&#x27;task_assignments&#x27;,&#x27;activity_schedules&#x27;,&#x27;participants&#x27;,&#x27;meeting_minutes&#x27;,&#x27;meeting_attendees&#x27;,&#x27;attendance&#x27;,&#x27;activity_documents&#x27;,&#x27;evaluations&#x27;,&#x27;activity_reports&#x27;,&#x27;proposals&#x27;,&#x27;generated_documents&#x27;,&#x27;extracurriculars&#x27;,&#x27;extracurricular_members&#x27;,&#x27;extracurricular_attendance&#x27;,&#x27;achievements&#x27;]) loop
+    execute format(&#x27;drop policy if exists ops_write_%I on public.%I&#x27;, t, t);
+    execute format(&#x27;create policy ops_write_%I on public.%I for all to authenticated using (public.is_admin() or public.has_role(&#x27;&#x27;ketua_panitia&#x27;&#x27;) or public.has_role(&#x27;&#x27;wakil_kepala&#x27;&#x27;) or public.has_role(&#x27;&#x27;pembina_ekskul&#x27;&#x27;) or public.has_role(&#x27;&#x27;sekretaris&#x27;&#x27;)) with check (public.is_admin() or public.has_role(&#x27;&#x27;ketua_panitia&#x27;&#x27;) or public.has_role(&#x27;&#x27;wakil_kepala&#x27;&#x27;) or public.has_role(&#x27;&#x27;pembina_ekskul&#x27;&#x27;) or public.has_role(&#x27;&#x27;sekretaris&#x27;&#x27;))&#x27;, t, t);
+  end loop;
+end $$;
+
+-- Anggaran &amp; transaksi: bendahara &amp; admin
+drop policy if exists budget_write on public.budgets;
+create policy budget_write on public.budgets for all to authenticated
+  using (public.is_admin() or public.has_role(&#x27;bendahara&#x27;))
+  with check (public.is_admin() or public.has_role(&#x27;bendahara&#x27;));
+drop policy if exists budget_items_write on public.budget_items;
+create policy budget_items_write on public.budget_items for all to authenticated
+  using (public.is_admin() or public.has_role(&#x27;bendahara&#x27;))
+  with check (public.is_admin() or public.has_role(&#x27;bendahara&#x27;));
+drop policy if exists transactions_write on public.transactions;
+create policy transactions_write on public.transactions for all to authenticated
+  using (public.is_admin() or public.has_role(&#x27;bendahara&#x27;))
+  with check (public.is_admin() or public.has_role(&#x27;bendahara&#x27;));
+
+-- Nomor dokumen: insert-only untuk sekretaris/admin/kepsek, tanpa update/delete dari klien
+drop policy if exists numbering_insert on public.document_numbering;
+create policy numbering_insert on public.document_numbering for insert to authenticated
+  with check (public.is_admin() or public.has_role(&#x27;sekretaris&#x27;) or public.has_role(&#x27;kepala_sekolah&#x27;));
+
+-- Regulasi referensi
+drop policy if exists regref_write on public.regulation_references;
+create policy regref_write on public.regulation_references for all to authenticated
+  using (public.is_admin() or public.has_role(&#x27;sekretaris&#x27;) or public.has_role(&#x27;kepala_sekolah&#x27;))
+  with check (public.is_admin() or public.has_role(&#x27;sekretaris&#x27;) or public.has_role(&#x27;kepala_sekolah&#x27;));
+
+-- ---------------------------------------------------------------------------
+-- 14. DATA AWAL (contoh yang dapat diedit administrator)
+-- ---------------------------------------------------------------------------
+
+insert into public.school_profiles (id, name, name_en, yayasan, address, city, province, headmaster, level, curriculum, effective_days)
+select &#x27;00000000-0000-4000-8000-000000000001&#x27;::uuid,
+       &#x27;SMP EMPAT LIMA 3 KEDUNGPRING&#x27;, &#x27;SMP 45 3 Kedungpring&#x27;,
+       &#x27;Yayasan Pendidikan dan Sosial Al-Ma&#x27;&#x27;arif Nurul Huda Majenang&#x27;,
+       &#x27;Majenang – Kedungpring – Lamongan&#x27;, &#x27;Lamongan&#x27;, &#x27;Jawa Timur&#x27;,
+       &#x27;Drs. H. SAFIUDDIN&#x27;, &#x27;SMP&#x27;, &#x27;Kurikulum Merdeka&#x27;, 6
+where not exists (select 1 from public.school_profiles);
+
+insert into public.school_visions (school_profile_id, statement, effective_year, is_active)
+select &#x27;00000000-0000-4000-8000-000000000001&#x27;::uuid,
+       &#x27;Menjadi sekolah berlandaskan nilai religius, berprestasi dalam akademik dan non-akademik, serta membudayakan hidup sehat dan kompetitif.&#x27;,
+       2026, true
+where not exists (select 1 from public.school_visions);
+
+insert into public.school_missions (school_profile_id, statement, sequence)
+select &#x27;00000000-0000-4000-8000-000000000001&#x27;::uuid, s, n
+from (values
+  (1, &#x27;Membentuk peserta didik yang beriman, bertakwa, berakhlak mulia, dan berlandaskan nilai religius.&#x27;),
+  (2, &#x27;Mengembangkan prestasi akademik dan nonakademik melalui pembelajaran berkualitas, pembinaan, dan kegiatan ekstrakurikuler.&#x27;),
+  (3, &#x27;Membudayakan pola hidup sehat, disiplin, tanggung jawab, dan semangat kompetitif.&#x27;)
+) as v(n, s)
+where not exists (select 1 from public.school_missions);
+
+insert into public.school_goals (school_profile_id, statement, sequence)
+select &#x27;00000000-0000-4000-8000-000000000001&#x27;::uuid, s, n
+from (values
+  (1, &#x27;Membentuk peserta didik berkarakter dan menjalankan nilai-nilai keagamaan.&#x27;),
+  (2, &#x27;Meningkatkan kualitas pembelajaran dan pencapaian akademik.&#x27;),
+  (3, &#x27;Meningkatkan prestasi olahraga, seni, keterampilan, dan bidang lainnya.&#x27;),
+  (4, &#x27;Membiasakan perilaku hidup bersih dan sehat.&#x27;),
+  (5, &#x27;Mengembangkan kepemimpinan dan kemandirian peserta didik.&#x27;),
+  (6, &#x27;Meningkatkan budaya disiplin, tanggung jawab, dan kerja sama.&#x27;),
+  (7, &#x27;Mengembangkan kegiatan sekolah yang terencana, terukur, dan berkelanjutan.&#x27;)
+) as v(n, s)
+where not exists (select 1 from public.school_goals);
+
+insert into public.staff (id, name, position, category)
+select (&#x27;00000000-0000-4000-8000-&#x27; || lpad(x::text, 12, &#x27;0&#x27;))::uuid, name, pos, &#x27;guru&#x27;
+from (values
+  (1, &#x27;Drs. H. SAFIUDDIN&#x27;, &#x27;Kepala Sekolah&#x27;),
+  (2, &#x27;NUR SYAMSIYAH, S.Pd&#x27;, &#x27;Wakil Kepala Sekolah&#x27;),
+  (3, &#x27;SUBANDI, S.Pd&#x27;, &#x27;Urusan Kurikulum&#x27;),
+  (4, &#x27;ACHMAD ALWI MASYHURI, S.Pd&#x27;, &#x27;Urusan Kesiswaan&#x27;),
+  (5, &#x27;Dra. Hj. NIHAYAH AMANATI&#x27;, &#x27;Bendahara Sekolah&#x27;),
+  (6, &#x27;UMI MAHMUDATUN NISA, S.Pd&#x27;, &#x27;Bendahara BOS&#x27;),
+  (7, &#x27;NUR KHOLIFATUN NISA, S.Pd&#x27;, &#x27;Bendahara BSM&#x27;),
+  (8, &#x27;M. KHASAN BISRI, S.Kom&#x27;, &#x27;Kepala Tata Usaha&#x27;),
+  (9, &#x27;LIAH NUR AZIZAH, S.Sn&#x27;, &#x27;Kepala Perpustakaan&#x27;),
+  (10, &#x27;AHMAD ROFIQ WIJAYA&#x27;, &#x27;Komite Sekolah&#x27;)
+) as v(x, name, pos)
+where not exists (select 1 from public.staff);
+
+insert into public.organizational_structures (school_profile_id, staff_id, position_code, position_name, person_name, valid_from)
+select &#x27;00000000-0000-4000-8000-000000000001&#x27;::uuid,
+       (&#x27;00000000-0000-4000-8000-&#x27; || lpad(sid::text, 12, &#x27;0&#x27;))::uuid,
+       code, pos, name, date &#x27;2025-07-01&#x27;
+from (values
+  (1, 1, &#x27;kepala_sekolah&#x27;, &#x27;Kepala Sekolah&#x27;, &#x27;Drs. H. SAFIUDDIN&#x27;),
+  (2, 2, &#x27;wakil_kepala&#x27;, &#x27;Wakil Kepala Sekolah&#x27;, &#x27;NUR SYAMSIYAH, S.Pd&#x27;),
+  (3, 3, &#x27;kurikulum&#x27;, &#x27;Urusan Kurikulum&#x27;, &#x27;SUBANDI, S.Pd&#x27;),
+  (4, 4, &#x27;kesiswaan&#x27;, &#x27;Urusan Kesiswaan&#x27;, &#x27;ACHMAD ALWI MASYHURI, S.Pd&#x27;),
+  (5, 5, &#x27;bendahara_sekolah&#x27;, &#x27;Bendahara Sekolah&#x27;, &#x27;Dra. Hj. NIHAYAH AMANATI&#x27;),
+  (6, 6, &#x27;bendahara_bos&#x27;, &#x27;Bendahara BOS&#x27;, &#x27;UMI MAHMUDATUN NISA, S.Pd&#x27;),
+  (7, 7, &#x27;bendahara_bsm&#x27;, &#x27;Bendahara BSM&#x27;, &#x27;NUR KHOLIFATUN NISA, S.Pd&#x27;),
+  (8, 8, &#x27;tata_usaha&#x27;, &#x27;Kepala Tata Usaha&#x27;, &#x27;M. KHASAN BISRI, S.Kom&#x27;),
+  (9, 6, &#x27;operator_dapodik&#x27;, &#x27;Operator/Dapodik&#x27;, &#x27;UMI MAHMUDATUN NISA, S.Pd&#x27;),
+  (10, 8, &#x27;lab_komputer&#x27;, &#x27;Kepala Laboratorium Komputer&#x27;, &#x27;M. KHASAN BISRI, S.Kom&#x27;),
+  (11, 9, &#x27;perpustakaan&#x27;, &#x27;Kepala Perpustakaan&#x27;, &#x27;LIAH NUR AZIZAH, S.Sn&#x27;),
+  (12, 10, &#x27;komite&#x27;, &#x27;Komite Sekolah&#x27;, &#x27;AHMAD ROFIQ WIJAYA&#x27;)
+) as v(x, sid, code, pos, name)
+where not exists (select 1 from public.organizational_structures);
+
+insert into public.roles (id, name, name_id, name_en, description)
+select * from (values
+  (&#x27;11111111-1111-4111-8111-111111111111&#x27;::uuid, &#x27;administrator&#x27;,&#x27;Administrator&#x27;,&#x27;Administrator&#x27;,&#x27;Pengelola seluruh sistem&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111112&#x27;::uuid, &#x27;kepala_sekolah&#x27;,&#x27;Kepala Sekolah&#x27;,&#x27;Headmaster&#x27;,&#x27;Persetujuan &amp; monitoring&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111113&#x27;::uuid, &#x27;wakil_kepala&#x27;,&#x27;Wakil Kepala Sekolah&#x27;,&#x27;Vice Headmaster&#x27;,&#x27;Koordinasi bidang&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111114&#x27;::uuid, &#x27;guru&#x27;,&#x27;Guru / Koordinator&#x27;,&#x27;Teacher / Coordinator&#x27;,&#x27;Pengajuan program &amp; kegiatan&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111115&#x27;::uuid, &#x27;ketua_panitia&#x27;,&#x27;Ketua Panitia&#x27;,&#x27;Committee Chair&#x27;,&#x27;Pengelolaan kegiatan&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111116&#x27;::uuid, &#x27;sekretaris&#x27;,&#x27;Sekretaris&#x27;,&#x27;Secretary&#x27;,&#x27;Surat, notulen, presensi&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111117&#x27;::uuid, &#x27;bendahara&#x27;,&#x27;Bendahara&#x27;,&#x27;Treasurer&#x27;,&#x27;RAB &amp; transaksi&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111118&#x27;::uuid, &#x27;pembina_ekskul&#x27;,&#x27;Pembina Ekstrakurikuler&#x27;,&#x27;Extracurricular Coach&#x27;,&#x27;Ekskul&#x27;),
+  (&#x27;11111111-1111-4111-8111-111111111119&#x27;::uuid, &#x27;anggota&#x27;,&#x27;Anggota&#x27;,&#x27;Member&#x27;,&#x27;Tugas &amp; jadwal&#x27;)
+) as v(id, name, name_id, name_en, description)
+where not exists (select 1 from public.roles);
+
+insert into public.academic_years (id, label, start_year, end_year, status, is_current, start_date, end_date)
+select (&#x27;22222222-2222-4222-8222-&#x27; || lpad(x::text, 12, &#x27;0&#x27;))::uuid, label, sy, ey, st, cur, sd, ed
+from (values
+  (1, &#x27;2025/2026&#x27;, 2025, 2026, &#x27;closed&#x27;, false, date &#x27;2025-07-01&#x27;, date &#x27;2026-06-30&#x27;),
+  (2, &#x27;2026/2027&#x27;, 2026, 2027, &#x27;active&#x27;, true, date &#x27;2026-07-01&#x27;, date &#x27;2027-06-30&#x27;),
+  (3, &#x27;2027/2028&#x27;, 2027, 2028, &#x27;planned&#x27;, false, date &#x27;2027-07-01&#x27;, date &#x27;2028-06-30&#x27;)
+) as v(x, label, sy, ey, st, cur, sd, ed)
+where not exists (select 1 from public.academic_years);
+
+insert into public.semesters (academic_year_id, name, label, is_active)
+select (&#x27;22222222-2222-4222-8222-&#x27; || lpad(y::text, 12, &#x27;0&#x27;))::uuid, n, l, (y = 2 and n = &#x27;Ganjil&#x27;)
+from (values
+  (1, &#x27;Ganjil&#x27;, &#x27;Semester Ganjil&#x27;), (1, &#x27;Genap&#x27;, &#x27;Semester Genap&#x27;),
+  (2, &#x27;Ganjil&#x27;, &#x27;Semester Ganjil&#x27;), (2, &#x27;Genap&#x27;, &#x27;Semester Genap&#x27;),
+  (3, &#x27;Ganjil&#x27;, &#x27;Semester Ganjil&#x27;), (3, &#x27;Genap&#x27;, &#x27;Semester Genap&#x27;)
+) as v(y, n, l)
+where not exists (select 1 from public.semesters);
+
+insert into public.program_categories (id, code, name, name_en, domain, sequence)
+select * from (values
+  (&#x27;33333333-3333-4333-8333-333333333331&#x27;::uuid,&#x27;AKAD&#x27;,&#x27;Akademik&#x27;,&#x27;Academic&#x27;,&#x27;akademik&#x27;,1),
+  (&#x27;33333333-3333-4333-8333-333333333332&#x27;::uuid,&#x27;KOKUR&#x27;,&#x27;Kokurikuler&#x27;,&#x27;Co-curricular&#x27;,&#x27;kokurikuler&#x27;,2),
+  (&#x27;33333333-3333-4333-8333-333333333333&#x27;::uuid,&#x27;EKSTRA&#x27;,&#x27;Ekstrakurikuler&#x27;,&#x27;Extracurricular&#x27;,&#x27;ekstrakurikuler&#x27;,3),
+  (&#x27;33333333-3333-4333-8333-333333333334&#x27;::uuid,&#x27;KESIS&#x27;,&#x27;Kesiswaan &amp; Nonakademik&#x27;,&#x27;Student Affairs&#x27;,&#x27;kesiswaan&#x27;,4),
+  (&#x27;33333333-3333-4333-8333-333333333335&#x27;::uuid,&#x27;MANAJ&#x27;,&#x27;Manajemen Sekolah&#x27;,&#x27;School Management&#x27;,&#x27;manajemen&#x27;,5)
+) as v(id, code, name, name_en, domain, sequence)
+where not exists (select 1 from public.program_categories);
+
+insert into public.program_subcategories (category_id, code, name, sequence)
+select (&#x27;33333333-3333-4333-8333-33333333333&#x27; || cat::text)::uuid, code_id::text, name, seq
+from (values
+  (1, 1, &#x27;Pembelajaran Intrakurikuler&#x27;, 1),
+  (1, 2, &#x27;Pengembangan Akademik&#x27;, 2),
+  (2, 1, &#x27;Pembiasaan Religius&#x27;, 1),
+  (2, 2, &#x27;Proyek Kolaborasi &amp; Karakter&#x27;, 2),
+  (3, 1, &#x27;Kepramukaan&#x27;, 1),
+  (3, 2, &#x27;Olahraga&#x27;, 2),
+  (3, 3, &#x27;Seni dan Budaya&#x27;, 3),
+  (3, 4, &#x27;Keagamaan&#x27;, 4),
+  (3, 5, &#x27;Keterampilan&#x27;, 5),
+  (3, 6, &#x27;Teknologi dan Informatika&#x27;, 6),
+  (4, 1, &#x27;MPLS &amp; Orientasi&#x27;, 1),
+  (4, 2, &#x27;OSIS &amp; Kepemimpinan&#x27;, 2),
+  (4, 3, &#x27;PHBI &amp; PHBN&#x27;, 3),
+  (4, 4, &#x27;Kegiatan Sosial&#x27;, 4),
+  (5, 1, &#x27;Rapat &amp; Perencanaan&#x27;, 1),
+  (5, 2, &#x27;Sarana Prasarana&#x27;, 2),
+  (5, 3, &#x27;Administrasi &amp; Tata Usaha&#x27;, 3)
+) as v(cat, code_id, name, seq)
+where not exists (select 1 from public.program_subcategories);
+
+insert into public.committee_positions (name, name_en, duties, sequence)
+select name, name_en, duties, seq
+from (values
+  (&#x27;Pelindung&#x27;,&#x27;Protector&#x27;,&#x27;Memberi dukungan moral dan arahan umum.&#x27;,1),
+  (&#x27;Penanggung Jawab&#x27;,&#x27;Person in Charge&#x27;,&#x27;Bertanggung jawab penuh atas kegiatan.&#x27;,2),
+  (&#x27;Pembina&#x27;,&#x27;Supervisor&#x27;,&#x27;Membina dan mengarahkan pelaksanaan.&#x27;,3),
+  (&#x27;Ketua&#x27;,&#x27;Chair&#x27;,&#x27;Memimpin seluruh kegiatan dan mengkoordinasikan seksi.&#x27;,4),
+  (&#x27;Wakil Ketua&#x27;,&#x27;Vice Chair&#x27;,&#x27;Membantu ketua dan menggantikan ketua saat berhalangan.&#x27;,5),
+  (&#x27;Sekretaris&#x27;,&#x27;Secretary&#x27;,&#x27;Menyiapkan administrasi, surat, daftar hadir, notulen, dan laporan.&#x27;,6),
+  (&#x27;Wakil Sekretaris&#x27;,&#x27;Vice Secretary&#x27;,&#x27;Membantu sekretaris.&#x27;,7),
+  (&#x27;Bendahara&#x27;,&#x27;Treasurer&#x27;,&#x27;Menyusun RAB, mencatat pemasukan/pengeluaran, menyimpan bukti, dan laporan keuangan.&#x27;,8),
+  (&#x27;Wakil Bendahara&#x27;,&#x27;Vice Treasurer&#x27;,&#x27;Membantu bendahara.&#x27;,9),
+  (&#x27;Seksi Acara&#x27;,&#x27;Event Section&#x27;,&#x27;Menyiapkan dan melaksanakan rangkaian acara.&#x27;,10),
+  (&#x27;Seksi Perlengkapan&#x27;,&#x27;Equipment Section&#x27;,&#x27;Menyiapkan perlengkapan dan sarana kegiatan.&#x27;,11),
+  (&#x27;Seksi Konsumsi&#x27;,&#x27;Catering Section&#x27;,&#x27;Menyiapkan konsumsi peserta dan panitia.&#x27;,12),
+  (&#x27;Seksi Dokumentasi&#x27;,&#x27;Documentation Section&#x27;,&#x27;Mendokumentasikan kegiatan.&#x27;,13),
+  (&#x27;Seksi Humas&#x27;,&#x27;Public Relations&#x27;,&#x27;Menghandle komunikasi dan undangan.&#x27;,14),
+  (&#x27;Seksi Keamanan&#x27;,&#x27;Security Section&#x27;,&#x27;Menjaga ketertiban dan keamanan.&#x27;,15),
+  (&#x27;Seksi Kebersihan&#x27;,&#x27;Cleanliness Section&#x27;,&#x27;Menjaga kebersihan lokasi.&#x27;,16),
+  (&#x27;Seksi Kesehatan&#x27;,&#x27;Health Section&#x27;,&#x27;Menangani kondisi kesehatan peserta.&#x27;,17),
+  (&#x27;Seksi Transportasi&#x27;,&#x27;Transportation Section&#x27;,&#x27;Mengatur transportasi peserta.&#x27;,18)
+) as v(name, name_en, duties, seq)
+where not exists (select 1 from public.committee_positions);
+
+insert into public.document_numbering_settings (doc_type, format, code, prefix, suffix, sequence_start, reset_yearly)
+select * from (values
+  (&#x27;SK&#x27;, &#x27;{seq}/SMP.45.3/SK/{month_roman}/{year}&#x27;, &#x27;SK&#x27;, null, null, 1, true),
+  (&#x27;SURAT_TUGAS&#x27;, &#x27;{seq}/SMP.45.3/ST/{month_roman}/{year}&#x27;, &#x27;ST&#x27;, null, null, 1, true),
+  (&#x27;PROPOSAL&#x27;, &#x27;{seq}/SMP.45.3/PROP/{month_roman}/{year}&#x27;, &#x27;PROP&#x27;, null, null, 1, true),
+  (&#x27;SURAT&#x27;, &#x27;{seq}/SMP.45.3/S/{month_roman}/{year}&#x27;, &#x27;S&#x27;, null, null, 1, true),
+  (&#x27;DOKUMEN&#x27;, &#x27;{seq}/SMP.45.3/DOC/{month_roman}/{year}&#x27;, &#x27;DOC&#x27;, null, null, 1, true)
+) as v(doc_type, format, code, prefix, suffix, sequence_start, reset_yearly)
+where not exists (select 1 from public.document_numbering_settings);
+
+-- Template bawaan: bagian dapat diubah administrator lewat editor
+insert into public.document_templates (id, name, name_en, type, description, sections, fields, version, is_active)
+select * from (values
+  (&#x27;44444444-4444-4444-8444-444444444401&#x27;::uuid,&#x27;SK Pembentukan Panitia&#x27;,&#x27;Committee Establishment Decree&#x27;,&#x27;SK&#x27;,&#x27;Surat keputusan pembentukan panitia kegiatan&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;title&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;SURAT KEPUTUSAN KEPALA {{nama_sekolah}}&quot;},{&quot;key&quot;:&quot;number&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Nomor: {{nomor_sk}}&quot;},{&quot;key&quot;:&quot;about&quot;,&quot;type&quot;:&quot;heading&quot;,&quot;content&quot;:&quot;TENTANG {{judul_keputusan}}&quot;},{&quot;key&quot;:&quot;considering&quot;,&quot;type&quot;:&quot;list&quot;,&quot;title&quot;:&quot;Menimbang&quot;,&quot;items&quot;:[&quot;a. {{dasar_kegiatan}}&quot;,&quot;b. Demi kelancaran pelaksanaan kegiatan&quot;,&quot;c. Pertimbangan organisasi sekolah&quot;]},{&quot;key&quot;:&quot;remembering&quot;,&quot;type&quot;:&quot;list&quot;,&quot;title&quot;:&quot;Mengingat&quot;,&quot;items&quot;:[&quot;1. {{regulasi_terpilih}}&quot;,&quot;2. Kebijakan {{nama_sekolah}}&quot;,&quot;3. Program kerja tahun pelajaran {{tahun_pelajaran}}&quot;]},{&quot;key&quot;:&quot;decide&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;MEMUTUSKAN&quot;},{&quot;key&quot;:&quot;first&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;KESATU: Menetapkan susunan panitia {{nama_kegiatan}} sebagaimana lampiran.&quot;},{&quot;key&quot;:&quot;second&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;KEDUA: Panitia bertugas melaksanakan kegiatan sesuai tugas masing-masing.&quot;},{&quot;key&quot;:&quot;third&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;KETIGA: Ketentuan pelaksanaan mengikuti jadwal dan petunjuk penanggung jawab.&quot;},{&quot;key&quot;:&quot;fourth&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;KEEMPAT: Pembiayaan dibebankan pada {{sumber_dana}}.&quot;},{&quot;key&quot;:&quot;fifth&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;KELIMA: Keputusan ini berlaku sejak tanggal ditetapkan.&quot;},{&quot;key&quot;:&quot;date&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Ditetapkan di Kedungpring, {{tanggal_dokumen}}&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Kepala {{nama_sekolah}}\\n{{kepala_sekolah}}&quot;}]&#x27;::jsonb,
+    &#x27;[{&quot;key&quot;:&quot;nama_sekolah&quot;,&quot;source&quot;:&quot;school_profiles.name&quot;},{&quot;key&quot;:&quot;nomor_sk&quot;,&quot;source&quot;:&quot;document_numbering.number&quot;},{&quot;key&quot;:&quot;judul_keputusan&quot;,&quot;source&quot;:&quot;generated_documents.title&quot;},{&quot;key&quot;:&quot;nama_kegiatan&quot;,&quot;source&quot;:&quot;activities.name&quot;},{&quot;key&quot;:&quot;tahun_pelajaran&quot;,&quot;source&quot;:&quot;academic_years.label&quot;},{&quot;key&quot;:&quot;kepala_sekolah&quot;,&quot;source&quot;:&quot;school_profiles.headmaster&quot;},{&quot;key&quot;:&quot;sumber_dana&quot;,&quot;source&quot;:&quot;activities.funding_source&quot;},{&quot;key&quot;:&quot;regulasi_terpilih&quot;,&quot;source&quot;:&quot;regulations.selected&quot;}]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444402&#x27;::uuid,&#x27;Proposal Kegiatan&#x27;,&#x27;Activity Proposal&#x27;,&#x27;PROPOSAL&#x27;,&#x27;Format proposal kegiatan sekolah&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;cover&quot;,&quot;type&quot;:&quot;cover&quot;,&quot;content&quot;:&quot; {{nama_kegiatan}}&quot;},{&quot;key&quot;:&quot;background&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Latar Belakang&quot;,&quot;content&quot;:&quot;{{latar_belakang}}&quot;},{&quot;key&quot;:&quot;basis&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Dasar Kegiatan&quot;,&quot;content&quot;:&quot;{{dasar_kegiatan}}&quot;},{&quot;key&quot;:&quot;purpose&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Tujuan&quot;,&quot;content&quot;:&quot;{{tujuan}}&quot;},{&quot;key&quot;:&quot;theme&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Tema: {{tema}}&quot;},{&quot;key&quot;:&quot;target&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Sasaran: {{sasaran}}&quot;},{&quot;key&quot;:&quot;schedule&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Waktu: {{tanggal_kegiatan}} | Tempat: {{tempat_kegiatan}}&quot;},{&quot;key&quot;:&quot;committee&quot;,&quot;type&quot;:&quot;table&quot;,&quot;title&quot;:&quot;Susunan Panitia&quot;,&quot;columns&quot;:[&quot;No&quot;,&quot;Jabatan&quot;,&quot;Nama&quot;,&quot;Tugas&quot;],&quot;source&quot;:&quot;daftar_panitia&quot;},{&quot;key&quot;:&quot;budget&quot;,&quot;type&quot;:&quot;table&quot;,&quot;title&quot;:&quot;Rencana Anggaran&quot;,&quot;columns&quot;:[&quot;No&quot;,&quot;Uraian&quot;,&quot;Volume&quot;,&quot;Satuan&quot;,&quot;Harga Satuan&quot;,&quot;Jumlah&quot;],&quot;source&quot;:&quot;rencana_anggaran&quot;},{&quot;key&quot;:&quot;closing&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;Demikian proposal ini dibuat untuk menjadi bahan pertimbangan.&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Mengetahui,\\nKepala {{nama_sekolah}}\\n{{kepala_sekolah}}&quot;}]&#x27;::jsonb,
+    &#x27;[{&quot;key&quot;:&quot;nama_kegiatan&quot;,&quot;source&quot;:&quot;activities.name&quot;},{&quot;key&quot;:&quot;latar_belakang&quot;,&quot;source&quot;:&quot;activities.background&quot;},{&quot;key&quot;:&quot;tujuan&quot;,&quot;source&quot;:&quot;activities.purpose&quot;},{&quot;key&quot;:&quot;tanggal_kegiatan&quot;,&quot;source&quot;:&quot;activities.day_date&quot;},{&quot;key&quot;:&quot;tempat_kegiatan&quot;,&quot;source&quot;:&quot;activities.place&quot;}]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444403&#x27;::uuid,&#x27;Daftar Hadir&#x27;,&#x27;Attendance Sheet&#x27;,&#x27;DAFTAR_HADIR&#x27;,&#x27;Daftar hadir kegiatan dengan kolom tanda tangan&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;title&quot;,&quot;type&quot;:&quot;heading&quot;,&quot;content&quot;:&quot;DAFTAR HADIR {{nama_kegiatan}}&quot;},{&quot;key&quot;:&quot;meta&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Hari/Tanggal: {{tanggal_kegiatan}} | Waktu: {{waktu}} | Tempat: {{tempat_kegiatan}}&quot;},{&quot;key&quot;:&quot;table&quot;,&quot;type&quot;:&quot;table&quot;,&quot;columns&quot;:[&quot;No&quot;,&quot;Nama&quot;,&quot;Jabatan/Kelas&quot;,&quot;Instansi&quot;,&quot;Tanda Tangan&quot;,&quot;Keterangan&quot;],&quot;source&quot;:&quot;daftar_hadir&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Mengetahui,\\n{{nama_penanggung_jawab}}&quot;}]&#x27;::jsonb,
+    &#x27;[{&quot;key&quot;:&quot;nama_kegiatan&quot;,&quot;source&quot;:&quot;activities.name&quot;},{&quot;key&quot;:&quot;tanggal_kegiatan&quot;,&quot;source&quot;:&quot;activities.day_date&quot;},{&quot;key&quot;:&quot;tempat_kegiatan&quot;,&quot;source&quot;:&quot;activities.place&quot;}]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444404&#x27;::uuid,&#x27;Berita Acara&#x27;,&#x27;Minutes of Meeting&#x27;,&#x27;BERITA_ACARA&#x27;,&#x27;Berita acara pelaksanaan kegiatan&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;title&quot;,&quot;type&quot;:&quot;heading&quot;,&quot;content&quot;:&quot;BERITA ACARA {{nama_kegiatan}}&quot;},{&quot;key&quot;:&quot;body&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;Pada hari {{hari}} tanggal {{tanggal_kegiatan}} pukul {{waktu}} bertempat di {{tempat_kegiatan}} telah dilaksanakan {{nama_kegiatan}}.&quot;},{&quot;key&quot;:&quot;agenda&quot;,&quot;type&quot;:&quot;list&quot;,&quot;title&quot;:&quot;Pokok Pembahasan&quot;,&quot;items&quot;:[&quot;1. {{pokok_pembahasan}}&quot;]},{&quot;key&quot;:&quot;result&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Hasil&quot;,&quot;content&quot;:&quot;{{hasil_evaluasi}}&quot;},{&quot;key&quot;:&quot;follow&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Tindak Lanjut&quot;,&quot;content&quot;:&quot;{{tindak_lanjut}}&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Penanggung Jawab\\n{{nama_penanggung_jawab}}                        Sekretaris\\n{{sekretaris}}&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444405&#x27;::uuid,&#x27;Notulen Rapat&#x27;,&#x27;Meeting Minutes&#x27;,&#x27;NOTULEN&#x27;,&#x27;Format notulen rapat&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;identity&quot;,&quot;type&quot;:&quot;table&quot;,&quot;title&quot;:&quot;Identitas Rapat&quot;,&quot;columns&quot;:[&quot;Field&quot;,&quot;Nilai&quot;],&quot;source&quot;:&quot;identitas_rapat&quot;},{&quot;key&quot;:&quot;agenda&quot;,&quot;type&quot;:&quot;list&quot;,&quot;title&quot;:&quot;Agenda&quot;,&quot;items&quot;:[&quot;1. {{agenda}}&quot;]},{&quot;key&quot;:&quot;discussion&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Pembahasan&quot;,&quot;content&quot;:&quot;{{pembahasan}}&quot;},{&quot;key&quot;:&quot;decision&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Keputusan&quot;,&quot;content&quot;:&quot;{{keputusan}}&quot;},{&quot;key&quot;:&quot;follow&quot;,&quot;type&quot;:&quot;table&quot;,&quot;title&quot;:&quot;Tindak Lanjut&quot;,&quot;columns&quot;:[&quot;Tindakan&quot;,&quot;Penanggung Jawab&quot;,&quot;Deadline&quot;],&quot;source&quot;:&quot;tindak_lanjut&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444406&#x27;::uuid,&#x27;RAB&#x27;,&#x27;Budget Plan&#x27;,&#x27;RAB&#x27;,&#x27;Rencana anggaran biaya dengan perhitungan otomatis&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;title&quot;,&quot;type&quot;:&quot;heading&quot;,&quot;content&quot;:&quot;RENCANA ANGGARAN BIAYA {{nama_kegiatan}}&quot;},{&quot;key&quot;:&quot;table&quot;,&quot;type&quot;:&quot;budget_table&quot;,&quot;columns&quot;:[&quot;No&quot;,&quot;Uraian&quot;,&quot;Volume&quot;,&quot;Satuan&quot;,&quot;Harga Satuan&quot;,&quot;Jumlah&quot;],&quot;source&quot;:&quot;rencana_anggaran&quot;},{&quot;key&quot;:&quot;total&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Total: {{total_anggaran}} | Sumber Dana: {{sumber_dana}}&quot;},{&quot;key&quot;:&quot;realization&quot;,&quot;type&quot;:&quot;budget_table&quot;,&quot;title&quot;:&quot;Realisasi&quot;,&quot;columns&quot;:[&quot;No&quot;,&quot;Uraian&quot;,&quot;Volume&quot;,&quot;Satuan&quot;,&quot;Harga Satuan&quot;,&quot;Jumlah&quot;],&quot;source&quot;:&quot;realisasi_anggaran&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Bendahara\\n{{bendahara}}\\n\\nMengetahui,\\nKepala {{nama_sekolah}}\\n{{kepala_sekolah}}&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444407&#x27;::uuid,&#x27;Surat Tugas&#x27;,&#x27;Assignment Letter&#x27;,&#x27;SURAT_TUGAS&#x27;,&#x27;Surat tugas guru dan panitia&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;meta&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Nomor: {{nomor_surat}} | Lampiran: {{lampiran}} | Perihal: {{perihal}}&quot;},{&quot;key&quot;:&quot;title&quot;,&quot;type&quot;:&quot;heading&quot;,&quot;content&quot;:&quot;SURAT TUGAS&quot;},{&quot;key&quot;:&quot;basis&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Dasar Penugasan&quot;,&quot;content&quot;:&quot;{{dasar_penugasan}}&quot;},{&quot;key&quot;:&quot;person&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;Ditugaskan kepada: {{nama_personel}} ({{jabatan}})&quot;},{&quot;key&quot;:&quot;detail&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;Kegiatan: {{nama_kegiatan}} | Waktu: {{tanggal_kegiatan}} | Tempat: {{tempat_kegiatan}}&quot;},{&quot;key&quot;:&quot;duties&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Tugas&quot;,&quot;content&quot;:&quot;{{tugas}}&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Kepala {{nama_sekolah}}\\n{{kepala_sekolah}}&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444408&#x27;::uuid,&#x27;Program Kerja Tahunan&#x27;,&#x27;Annual Work Program&#x27;,&#x27;PROGRAM_KERJA&#x27;,&#x27;Format program kerja tahunan sekolah&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;cover&quot;,&quot;type&quot;:&quot;cover&quot;,&quot;content&quot;:&quot;PROGRAM KERJA TAHUNAN {{nama_sekolah}}\\n{{tahun_pelajaran}}&quot;},{&quot;key&quot;:&quot;identity&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Identitas Program&quot;,&quot;content&quot;:&quot;{{nama_program}} | {{bidang}} | {{penanggung_jawab}}&quot;},{&quot;key&quot;:&quot;intro&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Pendahuluan&quot;,&quot;content&quot;:&quot;{{latar_belakang}}&quot;},{&quot;key&quot;:&quot;basis&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Dasar Hukum dan Kebijakan&quot;,&quot;content&quot;:&quot;{{dasar_hukum}} {{dasar_kebijakan}}&quot;},{&quot;key&quot;:&quot;goals&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Tujuan dan Sasaran&quot;,&quot;content&quot;:&quot;{{tujuan}} {{sasaran}}&quot;},{&quot;key&quot;:&quot;plan&quot;,&quot;type&quot;:&quot;table&quot;,&quot;title&quot;:&quot;Rencana Kegiatan&quot;,&quot;columns&quot;:[&quot;No&quot;,&quot;Kegiatan&quot;,&quot;Waktu&quot;,&quot;Penanggung Jawab&quot;,&quot;Indikator&quot;],&quot;source&quot;:&quot;daftar_kegiatan&quot;},{&quot;key&quot;:&quot;budget&quot;,&quot;type&quot;:&quot;budget_table&quot;,&quot;title&quot;:&quot;Rencana Anggaran&quot;,&quot;source&quot;:&quot;rencana_anggaran&quot;},{&quot;key&quot;:&quot;closing&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Penutup&quot;,&quot;content&quot;:&quot;{{penutup}}&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Disesuaikan,\\nKepala {{nama_sekolah}}\\n{{kepala_sekolah}}&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444409&#x27;::uuid,&#x27;Undangan Rapat&#x27;,&#x27;Meeting Invitation&#x27;,&#x27;UNDANGAN&#x27;,&#x27;Undangan rapat dan kegiatan&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;meta&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Nomor: {{nomor_surat}} | Lampiran: {{lampiran}} | Perihal: {{perihal}}&quot;},{&quot;key&quot;:&quot;recipient&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;Kepada: {{penerima}}&quot;},{&quot;key&quot;:&quot;body&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;Dengan hormat, kami mengundang Bapak/Ibu untuk hadir pada {{nama_kegiatan}}.&quot;},{&quot;key&quot;:&quot;detail&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;Hari/Tanggal: {{tanggal_kegiatan}} | Waktu: {{waktu}} | Tempat: {{tempat_kegiatan}}&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Hormat kami,\\n{{nama_penanggung_jawab}}&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444410&#x27;::uuid,&#x27;Laporan Kegiatan&#x27;,&#x27;Activity Report&#x27;,&#x27;LAPORAN&#x27;,&#x27;Format laporan pelaksanaan kegiatan&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;cover&quot;,&quot;type&quot;:&quot;cover&quot;,&quot;content&quot;:&quot;LAPORAN KEGIATAN {{nama_kegiatan}}&quot;},{&quot;key&quot;:&quot;identity&quot;,&quot;type&quot;:&quot;text&quot;,&quot;content&quot;:&quot;{{tahun_pelajaran}} | {{semester}} | {{tempat_kegiatan}}&quot;},{&quot;key&quot;:&quot;implementation&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Pelaksanaan&quot;,&quot;content&quot;:&quot;{{pelaksanaan}}&quot;},{&quot;key&quot;:&quot;result&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Hasil&quot;,&quot;content&quot;:&quot;{{hasil_evaluasi}}&quot;},{&quot;key&quot;:&quot;budget&quot;,&quot;type&quot;:&quot;budget_table&quot;,&quot;title&quot;:&quot;Realisasi Anggaran&quot;,&quot;source&quot;:&quot;realisasi_anggaran&quot;},{&quot;key&quot;:&quot;constraint&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Kendala&quot;,&quot;content&quot;:&quot;{{kendala}}&quot;},{&quot;key&quot;:&quot;recommendation&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Rekomendasi&quot;,&quot;content&quot;:&quot;{{rekomendasi}}&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Mengetahui,\\nKepala {{nama_sekolah}}\\n{{kepala_sekolah}}&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true),
+  (&#x27;44444444-4444-4444-8444-444444444411&#x27;::uuid,&#x27;LPJ&#x27;,&#x27;Accountability Report&#x27;,&#x27;LPJ&#x27;,&#x27;Laporan pertanggungjawaban kegiatan&#x27;,
+    &#x27;[{&quot;key&quot;:&quot;title&quot;,&quot;type&quot;:&quot;heading&quot;,&quot;content&quot;:&quot;LAPORAN PERTANGGUNGJAWABAN {{nama_kegiatan}}&quot;},{&quot;key&quot;:&quot;implementation&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Pelaksanaan&quot;,&quot;content&quot;:&quot;{{pelaksanaan}}&quot;},{&quot;key&quot;:&quot;committee&quot;,&quot;type&quot;:&quot;table&quot;,&quot;title&quot;:&quot;Kepanitiaan&quot;,&quot;columns&quot;:[&quot;No&quot;,&quot;Jabatan&quot;,&quot;Nama&quot;,&quot;Tugas&quot;],&quot;source&quot;:&quot;daftar_panitia&quot;},{&quot;key&quot;:&quot;budget&quot;,&quot;type&quot;:&quot;budget_table&quot;,&quot;title&quot;:&quot;Realisasi Anggaran&quot;,&quot;source&quot;:&quot;realisasi_anggaran&quot;},{&quot;key&quot;:&quot;evaluation&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;title&quot;:&quot;Evaluasi&quot;,&quot;content&quot;:&quot;{{hasil_evaluasi}}&quot;},{&quot;key&quot;:&quot;closing&quot;,&quot;type&quot;:&quot;paragraph&quot;,&quot;content&quot;:&quot;Demikian LPJ ini dibuat dengan sebenar-benarnya.&quot;},{&quot;key&quot;:&quot;signature&quot;,&quot;type&quot;:&quot;signature&quot;,&quot;content&quot;:&quot;Kepala {{nama_sekolah}}\\n{{kepala_sekolah}}&quot;}]&#x27;::jsonb,
+    &#x27;[]&#x27;::jsonb, 1, true)
+) as v(id, name, name_en, type, description, sections, fields, version, is_active)
+where not exists (select 1 from public.document_templates);
+
+-- Regulasi awal: sengaja belum diverifikasi agar administrator memeriksa sumber resminya.
+insert into public.regulations (name, type, number, year, title, issuer, status, summary, notes)
+select name, type, number, year, title, issuer, &#x27;belum_diverifikasi&#x27;,
+       &#x27;Referensi awal. Perlu diverifikasi administrator melalui sumber resmi (JDIH/lembaga penerbit).&#x27;,
+       &#x27;Referensi belum diverifikasi — perlu pemeriksaan administrator.&#x27;
+from (values
+  (&#x27;Undang-Undang Sistem Pendidikan Nasional&#x27;,&#x27;Undang-Undang&#x27;,&#x27;20&#x27;,2003,&#x27;Sistem Pendidikan Nasional&#x27;,&#x27;Pemerintah Republik Indonesia&#x27;),
+  (&#x27;Undang-Undang Guru dan Dosen&#x27;,&#x27;Undang-Undang&#x27;,&#x27;14&#x27;,2005,&#x27;Guru dan Dosen&#x27;,&#x27;Pemerintah Republik Indonesia&#x27;),
+  (&#x27;Peraturan Pemerintah Standar Nasional Pendidikan&#x27;,&#x27;Peraturan Pemerintah&#x27;,null,null,&#x27;Standar Nasional Pendidikan&#x27;,&#x27;Pemerintah Republik Indonesia&#x27;),
+  (&#x27;Peraturan Menteri Kurikulum&#x27;,&#x27;Peraturan Menteri&#x27;,null,null,&#x27;Kurikulum Satuan Pendidikan&#x27;,&#x27;Kementerian Pendidikan&#x27;),
+  (&#x27;Peraturan Menteri Pengelolaan Satuan Pendidikan&#x27;,&#x27;Peraturan Menteri&#x27;,null,null,&#x27;Pengelolaan Satuan Pendidikan&#x27;,&#x27;Kementerian Pendidikan&#x27;),
+  (&#x27;Peraturan Menteri Asesmen Pendidikan&#x27;,&#x27;Peraturan Menteri&#x27;,null,null,&#x27;Asesmen pada Pendidikan Dasar dan Menengah&#x27;,&#x27;Kementerian Pendidikan&#x27;),
+  (&#x27;Peraturan tentang Pencegahan dan Penanganan Kekerasan di Satuan Pendidikan&#x27;,&#x27;Peraturan Menteri&#x27;,null,null,&#x27;Pencegahan dan Penanganan Kekerasan di Satuan Pendidikan&#x27;,&#x27;Kementerian Pendidikan&#x27;),
+  (&#x27;Peraturan tentang Pengelolaan Dana Pendidikan&#x27;,&#x27;Peraturan Menteri&#x27;,null,null,&#x27;Pengelolaan Keuangan Satuan Pendidikan&#x27;,&#x27;Kementerian Pendidikan&#x27;)
+) as v(name, type, number, year, title, issuer)
+where not exists (select 1 from public.regulations);
+
+grant usage on schema public to authenticated, anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant select on public.roles, public.permissions to anon;
+grant usage, select on all sequences in schema public to authenticated;
+
+select &#x27;SIPROKS migrasi awal selesai&#x27; as status;
+
+-- ---------------------------------------------------------------------------
+-- Sumber: supabase/migrations/0002_stage6_finance_storage.sql
+-- ---------------------------------------------------------------------------
+-- ============================================================================
+-- SIPROKS — Tahap 6: Keuangan &amp; Dokumentasi
+-- Migration ini melengkapi skema awal dengan:
+--   * bucket Storage privat untuk foto, lampiran, dan bukti transaksi
+--   * kebijakan Storage hanya untuk pengguna terautentikasi
+--   * trigger sinkronisasi RAB, realisasi, dan selisih
+-- Aman dijalankan ulang (idempoten).
+-- ============================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------------
+-- 1. BUCKET STORAGE PRIVAT
+-- ---------------------------------------------------------------------------
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  (&#x27;activity-photos&#x27;, &#x27;activity-photos&#x27;, false, 10485760,
+   array[&#x27;image/jpeg&#x27;, &#x27;image/png&#x27;, &#x27;image/webp&#x27;]::text[]),
+  (&#x27;activity-documents&#x27;, &#x27;activity-documents&#x27;, false, 10485760, null),
+  (&#x27;transaction-proofs&#x27;, &#x27;transaction-proofs&#x27;, false, 10485760, null)
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+-- Hanya pengguna yang sudah login yang dapat membuka/mengunggah berkas.
+-- Tidak ada kebijakan untuk anon, sehingga tautan publik tidak pernah tersedia.
+drop policy if exists siproks_stage6_read on storage.objects;
+create policy siproks_stage6_read on storage.objects
+  for select to authenticated
+  using (bucket_id in (&#x27;activity-photos&#x27;, &#x27;activity-documents&#x27;, &#x27;transaction-proofs&#x27;));
+
+drop policy if exists siproks_stage6_insert on storage.objects;
+create policy siproks_stage6_insert on storage.objects
+  for insert to authenticated
+  with check (bucket_id in (&#x27;activity-photos&#x27;, &#x27;activity-documents&#x27;, &#x27;transaction-proofs&#x27;));
+
+drop policy if exists siproks_stage6_update on storage.objects;
+create policy siproks_stage6_update on storage.objects
+  for update to authenticated
+  using (bucket_id in (&#x27;activity-photos&#x27;, &#x27;activity-documents&#x27;, &#x27;transaction-proofs&#x27;))
+  with check (bucket_id in (&#x27;activity-photos&#x27;, &#x27;activity-documents&#x27;, &#x27;transaction-proofs&#x27;));
+
+drop policy if exists siproks_stage6_delete on storage.objects;
+create policy siproks_stage6_delete on storage.objects
+  for delete to authenticated
+  using (bucket_id in (&#x27;activity-photos&#x27;, &#x27;activity-documents&#x27;, &#x27;transaction-proofs&#x27;));
+
+-- ---------------------------------------------------------------------------
+-- 2. SINKRONISASI RAB &amp; REALISASI
+-- ---------------------------------------------------------------------------
+
+create or replace function public.siproks_sync_budget_totals(p_budget uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_budget is null then
+    return;
+  end if;
+
+  update public.budgets b
+     set planned_total = coalesce((
+           select sum(bi.amount)
+           from public.budget_items bi
+           where bi.budget_id = p_budget
+         ), 0),
+         realized_total = coalesce((
+           select sum(bi.realized)
+           from public.budget_items bi
+           where bi.budget_id = p_budget
+         ), 0) + coalesce((
+           select sum(tr.amount)
+           from public.transactions tr
+           where tr.budget_id = p_budget
+             and tr.budget_item_id is null
+             and tr.type = &#x27;pengeluaran&#x27;
+         ), 0),
+         updated_at = now()
+   where b.id = p_budget;
+end;
+$$;
+
+create or replace function public.siproks_sync_budget_item(p_item uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_item is null then
+    return;
+  end if;
+
+  update public.budget_items bi
+     set realized = coalesce((
+           select sum(tr.amount)
+           from public.transactions tr
+           where tr.budget_item_id = p_item
+             and tr.type = &#x27;pengeluaran&#x27;
+         ), 0)
+   where bi.id = p_item;
+end;
+$$;
+
+create or replace function public.siproks_budget_items_changed()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = &#x27;DELETE&#x27; then
+    perform public.siproks_sync_budget_totals(old.budget_id);
+    return old;
+  end if;
+
+  perform public.siproks_sync_budget_totals(new.budget_id);
+  if tg_op = &#x27;UPDATE&#x27; and old.budget_id is distinct from new.budget_id then
+    perform public.siproks_sync_budget_totals(old.budget_id);
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.siproks_transactions_changed()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_budget uuid;
+begin
+  if tg_op = &#x27;DELETE&#x27; then
+    perform public.siproks_sync_budget_item(old.budget_item_id);
+    perform public.siproks_sync_budget_totals(old.budget_id);
+    return old;
+  end if;
+
+  if tg_op = &#x27;UPDATE&#x27; then
+    perform public.siproks_sync_budget_item(old.budget_item_id);
+    perform public.siproks_sync_budget_totals(old.budget_id);
+  end if;
+
+  perform public.siproks_sync_budget_item(new.budget_item_id);
+  perform public.siproks_sync_budget_totals(new.budget_id);
+  return new;
+end;
+$$;
+
+drop trigger if exists siproks_budget_items_sync on public.budget_items;
+create trigger siproks_budget_items_sync
+after insert or update or delete on public.budget_items
+for each row execute function public.siproks_budget_items_changed();
+
+drop trigger if exists siproks_transactions_sync on public.transactions;
+create trigger siproks_transactions_sync
+after insert or update or delete on public.transactions
+for each row execute function public.siproks_transactions_changed();
+
+grant execute on function public.siproks_sync_budget_totals(uuid) to authenticated;
+grant execute on function public.siproks_sync_budget_item(uuid) to authenticated;
+
+select &#x27;SIPROKS tahap 6 (keuangan &amp; dokumentasi) selesai&#x27; as status;
+
+-- ---------------------------------------------------------------------------
+-- Sumber: supabase/migrations/0003_stage7_regulations.sql
+-- ---------------------------------------------------------------------------
+-- ============================================================================
+-- SIPROKS — Tahap 7: Regulasi
+-- Melengkapi hak tulis sekretaris/kepala sekolah dan mencatat setiap
+-- perubahan status regulasi secara otomatis di regulation_updates.
+-- Aman dijalankan ulang (idempoten).
+-- ============================================================================
+
+-- Administrator, sekretaris, dan kepala sekolah dapat mengelola regulasi.
+drop policy if exists siproks_regulations_write_stage7 on public.regulations;
+create policy siproks_regulations_write_stage7 on public.regulations
+  for all to authenticated
+  using (public.is_admin() or public.has_role(&#x27;sekretaris&#x27;) or public.has_role(&#x27;kepala_sekolah&#x27;))
+  with check (public.is_admin() or public.has_role(&#x27;sekretaris&#x27;) or public.has_role(&#x27;kepala_sekolah&#x27;));
+
+drop policy if exists siproks_regulation_updates_write_stage7 on public.regulation_updates;
+create policy siproks_regulation_updates_write_stage7 on public.regulation_updates
+  for all to authenticated
+  using (public.is_admin() or public.has_role(&#x27;sekretaris&#x27;) or public.has_role(&#x27;kepala_sekolah&#x27;))
+  with check (public.is_admin() or public.has_role(&#x27;sekretaris&#x27;) or public.has_role(&#x27;kepala_sekolah&#x27;));
+
+-- Isi verified_at konsisten dengan status. Status belum diverifikasi selalu
+-- memakai label resmi yang ditetapkan aplikasi.
+create or replace function public.siproks_regulations_before_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status is distinct from old.status then
+    if new.status = &#x27;belum_diverifikasi&#x27; then
+      new.verified_at := null;
+      new.notes := coalesce(new.notes, &#x27;Referensi belum diverifikasi — perlu pemeriksaan administrator.&#x27;);
+    else
+      new.verified_at := coalesce(new.verified_at, now());
+    end if;
+    new.updated_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+-- Setiap perubahan status terekam otomatis, bukan bergantung pada klien.
+create or replace function public.siproks_regulations_status_history()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status is distinct from old.status then
+    insert into public.regulation_updates (
+      regulation_id, old_status, new_status, note, source_url, updated_by
+    ) values (
+      new.id, old.status, new.status, new.notes, new.source_url, auth.uid()
+    );
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists siproks_regulations_before_update on public.regulations;
+create trigger siproks_regulations_before_update
+before update on public.regulations
+for each row execute function public.siproks_regulations_before_update();
+
+drop trigger if exists siproks_regulations_status_history on public.regulations;
+create trigger siproks_regulations_status_history
+after update on public.regulations
+for each row execute function public.siproks_regulations_status_history();
+
+grant execute on function public.siproks_regulations_before_update() to authenticated;
+grant execute on function public.siproks_regulations_status_history() to authenticated;
+
+select &#x27;SIPROKS tahap 7 (regulasi) selesai&#x27; as status;
+
+-- ---------------------------------------------------------------------------
+-- Sumber: supabase/migrations/0004_stage8_monitoring_reports.sql
+-- ---------------------------------------------------------------------------
+-- ============================================================================
+-- SIPROKS — Tahap 8: Monitoring, Evaluasi &amp; Laporan
+-- Melengkapi hak tulis guru/sekretaris/kepsek pada evaluasi &amp; laporan dan
+-- menyediakan ringkasan tahun untuk monitoring serta perbandingan antar-tahun.
+-- Aman dijalankan ulang (idempoten).
+-- ============================================================================
+
+-- Guru, sekretaris, wakil kepala, dan kepala sekolah ikut mengisi evaluasi,
+-- laporan kegiatan, dan prestasi. Administrator tetap memiliki akses penuh.
+do $$
+declare t text;
+begin
+  for t in select unnest(array[&#x27;evaluations&#x27;,&#x27;activity_reports&#x27;,&#x27;achievements&#x27;]) loop
+    execute format(&#x27;drop policy if exists siproks_stage8_write_%I on public.%I&#x27;, t, t);
+    execute format(
+      &#x27;create policy siproks_stage8_write_%I on public.%I for all to authenticated &#x27;
+      &#x27;using (public.is_admin() or public.has_role(&#x27;&#x27;kepala_sekolah&#x27;&#x27;) &#x27;
+      &#x27;or public.has_role(&#x27;&#x27;wakil_kepala&#x27;&#x27;) or public.has_role(&#x27;&#x27;sekretaris&#x27;&#x27;) &#x27;
+      &#x27;or public.has_role(&#x27;&#x27;guru&#x27;&#x27;)) &#x27;
+      &#x27;with check (public.is_admin() or public.has_role(&#x27;&#x27;kepala_sekolah&#x27;&#x27;) &#x27;
+      &#x27;or public.has_role(&#x27;&#x27;wakil_kepala&#x27;&#x27;) or public.has_role(&#x27;&#x27;sekretaris&#x27;&#x27;) &#x27;
+      &#x27;or public.has_role(&#x27;&#x27;guru&#x27;&#x27;))&#x27;, t, t);
+  end loop;
+end $$;
+
+-- Ringkasan satu tahun pelajaran: dipakai halaman Monitoring, Laporan tahunan,
+-- dan perbandingan antar-tahun. Fungsi hanya membaca, aman dipanggil klien.
+create or replace function public.siproks_stage8_summary(p_academic_year uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    &#x27;academic_year_id&#x27;, p_academic_year,
+    &#x27;programs&#x27;, (
+      select count(*) from public.work_programs wp
+      where wp.academic_year_id = p_academic_year and coalesce(wp.is_deleted, false) = false
+    ),
+    &#x27;activities&#x27;, (
+      select count(*) from public.activities a
+      where a.academic_year_id = p_academic_year and coalesce(a.is_deleted, false) = false
+    ),
+    &#x27;activities_done&#x27;, (
+      select count(*) from public.activities a
+      where a.academic_year_id = p_academic_year and coalesce(a.is_deleted, false) = false
+        and a.status in (&#x27;Selesai&#x27;, &#x27;Dilaporkan&#x27;, &#x27;Diarsipkan&#x27;)
+    ),
+    &#x27;planned_total&#x27;, coalesce((
+      select sum(b.planned_total) from public.budgets b
+      where b.academic_year_id = p_academic_year
+    ), 0),
+    &#x27;realized_total&#x27;, coalesce((
+      select sum(b.realized_total) from public.budgets b
+      where b.academic_year_id = p_academic_year
+    ), 0),
+    &#x27;evaluations&#x27;, (
+      select count(*) from public.evaluations e
+      join public.activities a on a.id = e.activity_id
+      where a.academic_year_id = p_academic_year
+    ),
+    &#x27;avg_achievement&#x27;, coalesce((
+      select round(avg(e.achievement), 2) from public.evaluations e
+      join public.activities a on a.id = e.activity_id
+      where a.academic_year_id = p_academic_year
+    ), 0),
+    &#x27;reports&#x27;, (
+      select count(*) from public.activity_reports r
+      join public.activities a on a.id = r.activity_id
+      where a.academic_year_id = p_academic_year
+    )
+  );
+$$;
+
+-- Fungsi ini memakai SECURITY DEFINER, sehingga izin eksekusi PUBLIC bawaan
+-- harus dicabut agar ringkasan keuangan tidak terbaca tanpa login.
+revoke all on function public.siproks_stage8_summary(uuid) from public, anon;
+grant execute on function public.siproks_stage8_summary(uuid) to authenticated;
+
+select &#x27;SIPROKS tahap 8 (monitoring, evaluasi, laporan) selesai&#x27; as status;
+
+-- ---------------------------------------------------------------------------
+-- Sumber: supabase/migrations/0005_stage9_audit_backup.sql
+-- ---------------------------------------------------------------------------
+-- ============================================================================
+-- SIPROKS — Tahap 9: Penguatan audit &amp; verifikasi backup
+-- Melengkapi trigger audit pada seluruh tabel data pengguna (kecuali audit_logs
+-- sendiri) dan menyediakan manifest ringkas untuk memverifikasi backup.
+-- Aman dijalankan ulang (idempoten).
+-- ============================================================================
+
+do $$
+declare t text;
+begin
+  for t in select unnest(array[
+    &#x27;achievements&#x27;,&#x27;activity_documents&#x27;,&#x27;activity_photos&#x27;,&#x27;activity_reports&#x27;,&#x27;activity_schedules&#x27;,
+    &#x27;approval_histories&#x27;,&#x27;approvals&#x27;,&#x27;archives&#x27;,&#x27;attendance&#x27;,&#x27;budget_items&#x27;,&#x27;committee_members&#x27;,
+    &#x27;committee_positions&#x27;,&#x27;document_numbering&#x27;,&#x27;document_numbering_settings&#x27;,
+    &#x27;document_template_versions&#x27;,&#x27;evaluations&#x27;,&#x27;extracurricular_attendance&#x27;,
+    &#x27;extracurricular_members&#x27;,&#x27;extracurriculars&#x27;,&#x27;meeting_attendees&#x27;,&#x27;meeting_minutes&#x27;,&#x27;notifications&#x27;,
+    &#x27;participants&#x27;,&#x27;permissions&#x27;,&#x27;program_categories&#x27;,&#x27;program_subcategories&#x27;,&#x27;proposals&#x27;,
+    &#x27;regulation_references&#x27;,&#x27;regulation_updates&#x27;,&#x27;role_permissions&#x27;,&#x27;roles&#x27;,&#x27;school_goals&#x27;,
+    &#x27;school_missions&#x27;,&#x27;school_visions&#x27;,&#x27;semesters&#x27;,&#x27;staff&#x27;,&#x27;task_assignments&#x27;,&#x27;teachers&#x27;,
+    &#x27;user_roles&#x27;,&#x27;users&#x27;
+  ]) loop
+    execute format(&#x27;drop trigger if exists audit_stage9_%I on public.%I&#x27;, t, t);
+    execute format(
+      &#x27;create trigger audit_stage9_%I after insert or update or delete on public.%I &#x27;
+      &#x27;for each row execute function public.audit_trigger_fn()&#x27;, t, t);
+  end loop;
+end $$;
+
+-- Manifest backup: jumlah baris pada tabel inti. Simpan sebelum backup, lalu
+-- bandingkan dengan hasil yang sama setelah restore pada lingkungan uji.
+create or replace function public.siproks_stage9_backup_manifest()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    &#x27;generated_at&#x27;, now(),
+    &#x27;school_profiles&#x27;, (select count(*) from public.school_profiles),
+    &#x27;academic_years&#x27;, (select count(*) from public.academic_years),
+    &#x27;work_programs&#x27;, (select count(*) from public.work_programs),
+    &#x27;activities&#x27;, (select count(*) from public.activities),
+    &#x27;committees&#x27;, (select count(*) from public.committees),
+    &#x27;budgets&#x27;, (select count(*) from public.budgets),
+    &#x27;budget_items&#x27;, (select count(*) from public.budget_items),
+    &#x27;transactions&#x27;, (select count(*) from public.transactions),
+    &#x27;generated_documents&#x27;, (select count(*) from public.generated_documents),
+    &#x27;regulations&#x27;, (select count(*) from public.regulations),
+    &#x27;evaluations&#x27;, (select count(*) from public.evaluations),
+    &#x27;activity_reports&#x27;, (select count(*) from public.activity_reports),
+    &#x27;archives&#x27;, (select count(*) from public.archives),
+    &#x27;users&#x27;, (select count(*) from public.users),
+    &#x27;user_roles&#x27;, (select count(*) from public.user_roles)
+  );
+$$;
+
+revoke all on function public.siproks_stage9_backup_manifest() from public, anon;
+grant execute on function public.siproks_stage9_backup_manifest() to authenticated;
+
+select &#x27;SIPROKS tahap 9 (audit &amp; backup) selesai&#x27; as status;
+
+-- ---------------------------------------------------------------------------
+-- Sumber: supabase/migrations/0006_ljk_scanner.sql
+-- ---------------------------------------------------------------------------
+-- ============================================================================
+-- SIPROKS — Tahap 10: Smart LJK Scanner (OMR + OCR + penilaian otomatis)
+-- Semua tabel bersifat idempoten. Kunci jawaban selalu ditetapkan operator/guru.
+-- AI hanya membaca arsiran/tulisan dan mencocokkan dengan kunci tersimpan.
+-- ============================================================================
+
+create extension if not exists pgcrypto;
+
+-- Template LJK (koordinat referensi disimpan sebagai JSON)
+create table if not exists public.ljk_templates (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  description text,
+  subject text,
+  grade_level text,
+  choice_count int not null default 4 check (choice_count between 3 and 5),
+  question_count int not null default 40 check (question_count between 5 and 200),
+  paper_size text not null default &#x27;A4&#x27;,
+  orientation text not null default &#x27;portrait&#x27;,
+  -- layout: { bubblesPerRow, rowHeightPct, colWidthPct, startXPct, startYPct, bubbleRadiusPct, markers:{tl,tr,bl,br} }
+  layout jsonb not null default &#x27;{}&#x27;::jsonb,
+  is_active boolean not null default true,
+  created_by uuid references public.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Kunci jawaban (ditetapkan guru/operator; tidak pernah diubah oleh AI)
+create table if not exists public.ljk_answer_keys (
+  id uuid primary key default gen_random_uuid(),
+  template_id uuid references public.ljk_templates(id) on delete restrict,
+  academic_year_id uuid references public.academic_years(id) on delete restrict,
+  name text not null,
+  subject text,
+  class_name text,
+  exam_code text,
+  packet_code text,
+  question_count int not null check (question_count between 5 and 200),
+  choice_count int not null default 4 check (choice_count between 3 and 5),
+  -- answers: {&quot;1&quot;:&quot;A&quot;,&quot;2&quot;:&quot;C&quot;,...}  (sumber kebenaran tunggal)
+  answers jsonb not null default &#x27;{}&#x27;::jsonb,
+  scoring jsonb not null default &#x27;{&quot;correct&quot;:1,&quot;wrong&quot;:0,&quot;blank&quot;:0}&#x27;::jsonb,
+  notes text,
+  is_locked boolean not null default true,
+  created_by uuid references public.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Sesi pemindaian massal
+create table if not exists public.ljk_scan_sessions (
+  id uuid primary key default gen_random_uuid(),
+  answer_key_id uuid not null references public.ljk_answer_keys(id) on delete restrict,
+  academic_year_id uuid references public.academic_years(id) on delete restrict,
+  name text,
+  operator_id uuid references public.users(id) on delete set null,
+  started_at timestamptz not null default now(),
+  ended_at timestamptz,
+  settings jsonb not null default &#x27;{&quot;timerSec&quot;:7,&quot;autoCapture&quot;:true}&#x27;::jsonb,
+  summary jsonb not null default &#x27;{}&#x27;::jsonb
+);
+
+-- Hasil pemindaian per lembar
+create table if not exists public.ljk_scan_results (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid references public.ljk_scan_sessions(id) on delete set null,
+  answer_key_id uuid not null references public.ljk_answer_keys(id) on delete restrict,
+  template_id uuid references public.ljk_templates(id) on delete set null,
+  academic_year_id uuid references public.academic_years(id) on delete restrict,
+  -- identitas (dibaca OCR/tulis tangan; dapat dikoreksi manual)
+  student_name text,
+  student_id_number text,
+  class_name text,
+  exam_code text,
+  packet_code text,
+  -- pembacaan
+  detected_answers jsonb not null default &#x27;{}&#x27;::jsonb, -- {&quot;1&quot;:{&quot;choice&quot;:&quot;A&quot;,&quot;confidence&quot;:0.96,&quot;status&quot;:&quot;sure&quot;},...}
+  answer_key_snapshot jsonb not null default &#x27;{}&#x27;::jsonb, -- salinan kunci saat koreksi
+  item_results jsonb not null default &#x27;[]&#x27;::jsonb,        -- [{no, key, detected, status, correct, confidence}]
+  correct_count int not null default 0,
+  wrong_count int not null default 0,
+  blank_count int not null default 0,
+  ambiguous_count int not null default 0,
+  score numeric(8,2) not null default 0,
+  max_score numeric(8,2) not null default 0,
+  percentage numeric(6,2) not null default 0,
+  overall_confidence numeric(5,4) not null default 0,
+  needs_review boolean not null default false,
+  review_reasons jsonb not null default &#x27;[]&#x27;::jsonb,
+  status text not null default &#x27;scanned&#x27; check (status in (&#x27;scanned&#x27;,&#x27;reviewed&#x27;,&#x27;finalized&#x27;,&#x27;invalid&#x27;)),
+  -- bukti visual
+  image_path text,              -- storage path (privat)
+  image_meta jsonb not null default &#x27;{}&#x27;::jsonb,
+  handwriting jsonb not null default &#x27;{}&#x27;::jsonb, -- {nameText, confidence, profile:{slant,strokeWidth,...}}
+  omr_meta jsonb not null default &#x27;{}&#x27;::jsonb,     -- {quality, blur, brightness, perspective, timing}
+  -- audit
+  scanned_by uuid references public.users(id) on delete set null,
+  scanned_at timestamptz not null default now(),
+  reviewed_by uuid references public.users(id) on delete set null,
+  reviewed_at timestamptz,
+  finalized_by uuid references public.users(id) on delete set null,
+  finalized_at timestamptz,
+  manual_corrections jsonb not null default &#x27;[]&#x27;::jsonb,
+  raw_payload jsonb not null default &#x27;{}&#x27;::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists ljk_results_session_idx on public.ljk_scan_results(session_id);
+create index if not exists ljk_results_key_idx on public.ljk_scan_results(answer_key_id);
+create index if not exists ljk_results_student_idx on public.ljk_scan_results(student_id_number);
+create index if not exists ljk_results_status_idx on public.ljk_scan_results(status);
+
+-- Profil tulisan tangan (fitur bantu, BUKAN bukti identitas tunggal)
+create table if not exists public.ljk_handwriting_profiles (
+  id uuid primary key default gen_random_uuid(),
+  student_id_number text,
+  student_name text,
+  sample_count int not null default 1,
+  -- fitur visual rata-rata: {slant, strokeWidth, charHeight, charWidth, density, spacing, confidence}
+  features jsonb not null default &#x27;{}&#x27;::jsonb,
+  last_scan_result_id uuid references public.ljk_scan_results(id) on delete set null,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ljk_hw_student_idx on public.ljk_handwriting_profiles(student_id_number);
+
+-- Log audit perubahan manual (nilai final tidak boleh berubah diam-diam)
+create table if not exists public.ljk_audit_logs (
+  id bigint generated always as identity primary key,
+  result_id uuid references public.ljk_scan_results(id) on delete cascade,
+  actor_id uuid references public.users(id) on delete set null,
+  action text not null,
+  before jsonb,
+  after jsonb,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+-- Storage bucket privat untuk foto LJK
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (&#x27;ljk-scans&#x27;, &#x27;ljk-scans&#x27;, false, 10485760,
+  array[&#x27;image/jpeg&#x27;,&#x27;image/png&#x27;,&#x27;image/webp&#x27;]::text[])
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists ljk_scans_read on storage.objects;
+create policy ljk_scans_read on storage.objects
+  for select to authenticated
+  using (bucket_id = &#x27;ljk-scans&#x27;);
+
+drop policy if exists ljk_scans_insert on storage.objects;
+create policy ljk_scans_insert on storage.objects
+  for insert to authenticated
+  with check (bucket_id = &#x27;ljk-scans&#x27;);
+
+drop policy if exists ljk_scans_update on storage.objects;
+create policy ljk_scans_update on storage.objects
+  for update to authenticated
+  using (bucket_id = &#x27;ljk-scans&#x27;)
+  with check (bucket_id = &#x27;ljk-scans&#x27;);
+
+drop policy if exists ljk_scans_delete on storage.objects;
+create policy ljk_scans_delete on storage.objects
+  for delete to authenticated
+  using (bucket_id = &#x27;ljk-scans&#x27;);
+
+-- RLS
+alter table public.ljk_templates enable row level security;
+alter table public.ljk_answer_keys enable row level security;
+alter table public.ljk_scan_sessions enable row level security;
+alter table public.ljk_scan_results enable row level security;
+alter table public.ljk_handwriting_profiles enable row level security;
+alter table public.ljk_audit_logs enable row level security;
+
+-- Baca: semua user login (guru/operator perlu melihat). Tulis: user login.
+-- (Aplikasi sudah membatasi peran di UI; kebijakan ini mencegah akses anon.)
+do $$ begin
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_templates&#x27; and policyname=&#x27;ljk_templates_read&#x27;) then
+    create policy ljk_templates_read on public.ljk_templates for select to authenticated using (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_templates&#x27; and policyname=&#x27;ljk_templates_write&#x27;) then
+    create policy ljk_templates_write on public.ljk_templates for all to authenticated using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_answer_keys&#x27; and policyname=&#x27;ljk_answer_keys_read&#x27;) then
+    create policy ljk_answer_keys_read on public.ljk_answer_keys for select to authenticated using (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_answer_keys&#x27; and policyname=&#x27;ljk_answer_keys_write&#x27;) then
+    create policy ljk_answer_keys_write on public.ljk_answer_keys for all to authenticated using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_scan_sessions&#x27; and policyname=&#x27;ljk_scan_sessions_all&#x27;) then
+    create policy ljk_scan_sessions_all on public.ljk_scan_sessions for all to authenticated using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_scan_results&#x27; and policyname=&#x27;ljk_scan_results_all&#x27;) then
+    create policy ljk_scan_results_all on public.ljk_scan_results for all to authenticated using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_handwriting_profiles&#x27; and policyname=&#x27;ljk_handwriting_profiles_all&#x27;) then
+    create policy ljk_handwriting_profiles_all on public.ljk_handwriting_profiles for all to authenticated using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename=&#x27;ljk_audit_logs&#x27; and policyname=&#x27;ljk_audit_logs_all&#x27;) then
+    create policy ljk_audit_logs_all on public.ljk_audit_logs for all to authenticated using (true) with check (true);
+  end if;
+end $$;
+
+-- updated_at trigger helper
+create or replace function public.siproks_touch_updated_at()
+returns trigger language plpgsql as $$
+begin new.updated_at = now(); return new; end; $$;
+
+drop trigger if exists ljk_templates_touch on public.ljk_templates;
+create trigger ljk_templates_touch before update on public.ljk_templates
+for each row execute function public.siproks_touch_updated_at();
+drop trigger if exists ljk_answer_keys_touch on public.ljk_answer_keys;
+create trigger ljk_answer_keys_touch before update on public.ljk_answer_keys
+for each row execute function public.siproks_touch_updated_at();
+drop trigger if exists ljk_scan_results_touch on public.ljk_scan_results;
+create trigger ljk_scan_results_touch before update on public.ljk_scan_results
+for each row execute function public.siproks_touch_updated_at();
+drop trigger if exists ljk_handwriting_profiles_touch on public.ljk_handwriting_profiles;
+create trigger ljk_handwriting_profiles_touch before update on public.ljk_handwriting_profiles
+for each row execute function public.siproks_touch_updated_at();
+
+-- Ringkasan per sesi (aman dipanggil berulang)
+create or replace function public.ljk_session_summary(p_session uuid)
+returns jsonb
+language sql stable as $$
+  select jsonb_build_object(
+    &#x27;total&#x27;, count(*),
+    &#x27;review&#x27;, count(*) filter (where needs_review),
+    &#x27;finalized&#x27;, count(*) filter (where status = &#x27;finalized&#x27;),
+    &#x27;invalid&#x27;, count(*) filter (where status = &#x27;invalid&#x27;),
+    &#x27;avg_score&#x27;, coalesce(round(avg(score)::numeric,2),0),
+    &#x27;avg_confidence&#x27;, coalesce(round(avg(overall_confidence)::numeric,4),0)
+  )
+  from public.ljk_scan_results where session_id = p_session;
+$$;
+
+</textarea>
+</main>
+<script>
+  const btn = document.getElementById('copy')
+  const status = document.getElementById('status')
+  btn.addEventListener('click', async () => {
+    const text = document.getElementById('sql').value
+    try {
+      await navigator.clipboard.writeText(text)
+      status.textContent = 'SQL tersalin.'
+    } catch {
+      const ta = document.getElementById('sql')
+      ta.focus(); ta.select()
+      document.execCommand('copy')
+      status.textContent = 'SQL tersalin.'
+    }
+  })
+</script>
+</body>
+</html>
